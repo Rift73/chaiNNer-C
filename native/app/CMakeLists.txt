@@ -405,6 +405,7 @@ add_executable(chaiNNer-C-Experimental WIN32
     src/platform/win32_output_types.cpp
     src/platform/win32_output_eye.cpp
     src/platform/clipboard_text.cpp
+    src/platform/edit_cue.cpp
     src/platform/node_footer_input.cpp
     src/preview/vulkan_preview_renderer.cpp
     src/render/render_worker.cpp

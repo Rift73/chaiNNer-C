@@ -12,6 +12,7 @@
 #include "atomic_file.hpp"
 #include "update/install_files.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <stdexcept>
@@ -43,36 +44,44 @@ std::string environment(const wchar_t* name) {
     return text;
 }
 
-// The proxy HTTPS_PROXY (or https_proxy) names: host:port, with its user and password when it has them.
-struct NamedProxy {
-    std::wstring server;
-    std::wstring user;
-    std::wstring password;
-};
+// decodeURIComponent: %XX escapes are bytes of UTF-8 text.
+std::wstring percent_decoded(std::string_view text) {
+    std::string bytes;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '%') {
+            bytes += text[i];
+            continue;
+        }
+        const auto digit = [&](size_t at) -> int {
+            if (at >= text.size()) return -1;
+            const char c = text[at];
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return -1;
+        };
+        const int high = digit(i + 1u);
+        const int low = digit(i + 2u);
+        if (high < 0 || low < 0) throw std::runtime_error("The proxy's user or password has a malformed % escape.");
+        bytes += static_cast<char>(high * 16 + low);
+        i += 2u;
+    }
+    return wide(bytes);
+}
 
 std::optional<NamedProxy> environment_proxy() {
-    std::string value = environment(L"HTTPS_PROXY");
-    if (value.empty()) value = environment(L"https_proxy");
-    if (value.empty()) return std::nullopt;
-    if (const size_t scheme = value.find("://"); scheme != std::string::npos) value.erase(0, scheme + 3u);
-    while (value.ends_with('/')) value.pop_back();
-    NamedProxy proxy;
-    if (const size_t at = value.rfind('@'); at != std::string::npos) {
-        const std::string credentials = value.substr(0, at);
-        const size_t colon = credentials.find(':');
-        proxy.user = wide(credentials.substr(0, colon));
-        if (colon != std::string::npos) proxy.password = wide(credentials.substr(colon + 1u));
-        value.erase(0, at + 1u);
-    }
-    proxy.server = wide(value);
-    return proxy;
+    // Windows reads environment variable names in any case, as pip's lower-case then upper-case lookup.
+    std::string value = environment(L"https_proxy");
+    if (value.empty()) value = environment(L"all_proxy");
+    return read_named_proxy(value, environment(L"no_proxy"));
 }
 
 class WinHttpSource final : public HttpSource {
 public:
     WinHttpSource() : proxy_(environment_proxy()) {
         const HINTERNET session = proxy_
-            ? ::WinHttpOpen(L"chaiNNer-C", WINHTTP_ACCESS_TYPE_NAMED_PROXY, proxy_->server.c_str(), WINHTTP_NO_PROXY_BYPASS, 0)
+            ? ::WinHttpOpen(L"chaiNNer-C", WINHTTP_ACCESS_TYPE_NAMED_PROXY, proxy_->server.c_str(),
+                            proxy_->bypass.empty() ? WINHTTP_NO_PROXY_BYPASS : proxy_->bypass.c_str(), 0)
             : ::WinHttpOpen(L"chaiNNer-C", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                             WINHTTP_NO_PROXY_BYPASS, 0);
         if (session == nullptr) http_failure("WinHTTP cannot start for", "https");
@@ -222,6 +231,32 @@ std::string encode_component(std::string_view text) {
 }
 
 } // namespace
+
+std::optional<NamedProxy> read_named_proxy(std::string_view value, std::string_view no_proxy) {
+    if (value.empty()) return std::nullopt;
+    if (const size_t scheme = value.find("://"); scheme != std::string_view::npos) value.remove_prefix(scheme + 3u);
+    // The URL's authority ends at its path, query or fragment.
+    value = value.substr(0, value.find_first_of("/?#"));
+    NamedProxy proxy;
+    if (const size_t at = value.rfind('@'); at != std::string_view::npos) {
+        const std::string_view credentials = value.substr(0, at);
+        const size_t colon = credentials.find(':');
+        proxy.user = percent_decoded(credentials.substr(0, colon));
+        if (colon != std::string_view::npos) proxy.password = percent_decoded(credentials.substr(colon + 1u));
+        value.remove_prefix(at + 1u);
+    }
+    proxy.server = wide(value);
+    // Chromium's bypass rules are separated by commas, WinHTTP's by semicolons.
+    for (size_t start = 0; start <= no_proxy.size();) {
+        const size_t end = std::min(no_proxy.find(',', start), no_proxy.size());
+        std::string_view host = no_proxy.substr(start, end - start);
+        while (!host.empty() && host.front() == ' ') host.remove_prefix(1);
+        while (!host.empty() && host.back() == ' ') host.remove_suffix(1);
+        if (!host.empty()) proxy.bypass += (proxy.bypass.empty() ? L"" : L";") + wide(host);
+        start = end + 1u;
+    }
+    return proxy;
+}
 
 std::unique_ptr<HttpSource> make_winhttp_source() {
     return std::make_unique<WinHttpSource>();

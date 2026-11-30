@@ -1,5 +1,6 @@
 #include "render/note_node.hpp"
 
+#include "core/i18n.hpp"
 #include "render/stock_icons.hpp"
 #include "render/text_shaper.hpp"
 
@@ -2556,6 +2557,11 @@ std::optional<NoteEditorMode> hit_test_note_mode_button(
     if (hit_markdown && (!hit_edit || x >= layout.markdown_button.x0 + 0.5f * zoom))
         return NoteEditorMode::Markdown;
     return NoteEditorMode::Text;
+}
+
+std::string note_mode_button_tip(NoteEditorMode mode, const I18nTranslator& translator) {
+    return mode == NoteEditorMode::Markdown ? translator.translate("note.markdownMode", "Markdown Mode")
+                                            : translator.translate("note.editMode", "Edit Mode");
 }
 
 float compute_note_content_height(

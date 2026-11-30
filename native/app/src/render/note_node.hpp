@@ -114,6 +114,8 @@ float compute_note_content_height(
 std::optional<NoteEditorMode> hit_test_note_mode_button(
     const NoteNodeScreenLayout& layout, float zoom, float x, float y
 ) noexcept;
+// NoteNode.tsx's tooltip on the mode button that selects `mode`.
+std::string note_mode_button_tip(NoteEditorMode mode, const I18nTranslator& translator);
 
 // Single source of truth for Note vertical scrollbar layout, wheel clamping, and thumb drag.
 NoteScrollbarLayout compute_note_scrollbar_layout(

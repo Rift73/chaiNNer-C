@@ -18,6 +18,9 @@ namespace {
 
 std::atomic<uint64_t> g_next_store_instance_id{1};
 
+// HistoryProvider.tsx keeps 100 states: the current one and 99 to undo to.
+constexpr size_t kMaxUndoSteps = 99u;
+
 constexpr uint8_t kFeedsDropdown = 1u;
 constexpr uint8_t kHasDropdownConnection = 2u;
 
@@ -1362,6 +1365,7 @@ void GraphStore::commit_history_command(
         std::move(replaced_edge_selection),
         std::exchange(repeated_connections_, {}),
     });
+    if (undo_stack_.size() > kMaxUndoSteps) undo_stack_.erase(undo_stack_.begin());
 }
 
 bool GraphStore::begin_move_gesture(const std::vector<std::string>& node_ids, uint64_t session_id, int display_grid) {
@@ -1538,6 +1542,7 @@ bool GraphStore::finish_move_gesture(bool record_undo) {
             {},
             std::exchange(repeated_connections_, {}),
         });
+        if (undo_stack_.size() > kMaxUndoSteps) undo_stack_.erase(undo_stack_.begin());
     }
     return true;
 }
@@ -2040,6 +2045,20 @@ void GraphStore::mark_edges_selection_touched(std::span<const std::string> edge_
             edges_[it->second].selection_touched = true;
         }
     }
+}
+
+std::vector<std::string> SettledNodeIds::take_departed(const GraphStore& store) {
+    // Only a node add or remove, or a load, can change the set; every other edit leaves it settled.
+    if (store.topology_revision() == topology_revision_) return {};
+    topology_revision_ = store.topology_revision();
+    std::vector<std::string> departed;
+    for (std::string& id : ids_) {
+        if (!store.find_node(id)) departed.push_back(std::move(id));
+    }
+    ids_.clear();
+    ids_.reserve(store.nodes().size());
+    for (const NodeRecord& node : store.nodes()) ids_.push_back(node.id);
+    return departed;
 }
 
 } // namespace cn::app

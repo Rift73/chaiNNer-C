@@ -476,6 +476,7 @@ struct SelectorDiscovery::Impl {
                 el.automation_id = L"NodeOutputTypeTooltip";
             }
             if (tooltip_kind == TooltipKind::HeaderTooltip) el.automation_id = L"HeaderTooltip";
+            if (tooltip_kind == TooltipKind::NodeControlHint) el.automation_id = L"NodeControlTooltip";
             if (tooltip_kind == TooltipKind::PathFieldHint) el.automation_id = L"NodePathFieldTooltip";
             if (tooltip_kind == TooltipKind::ViewerControlHint) el.automation_id = L"ViewerControlTooltip";
             el.bounds = tooltip_presented_body;
@@ -1137,7 +1138,7 @@ struct SelectorDiscovery::Impl {
         position_and_render_tooltip(Placement::Top);
     }
 
-    void show_output_tag_hint(const RECT& anchor_screen_rect, std::string_view text) {
+    void show_plain_hint(TooltipKind kind, const RECT& anchor_screen_rect, std::string_view text) {
         if (!tooltip_window || menu_visible()) return;
         auto plain = utf8_to_wide(text);
         if (plain.empty()) {
@@ -1147,7 +1148,7 @@ struct SelectorDiscovery::Impl {
         std::replace_if(plain.begin(), plain.end(), [](wchar_t ch) {
             return ch == L'\r' || ch == L'\n' || ch == L'\t';
         }, L' ');
-        tooltip_kind = TooltipKind::OutputTagHint;
+        tooltip_kind = kind;
         tooltip_anchor_screen = anchor_screen_rect;
         const POINT center{(anchor_screen_rect.left + anchor_screen_rect.right) / 2,
             (anchor_screen_rect.top + anchor_screen_rect.bottom) / 2};
@@ -1347,7 +1348,11 @@ void SelectorDiscovery::show_input_hint(const RECT& anchor_screen_rect, std::str
 }
 
 void SelectorDiscovery::show_output_tag_hint(const RECT& anchor_screen_rect, std::string_view text) {
-    impl_->show_output_tag_hint(anchor_screen_rect, text);
+    impl_->show_plain_hint(TooltipKind::OutputTagHint, anchor_screen_rect, text);
+}
+
+void SelectorDiscovery::show_node_control_hint(const RECT& anchor_screen_rect, std::string_view text) {
+    impl_->show_plain_hint(TooltipKind::NodeControlHint, anchor_screen_rect, text);
 }
 
 void SelectorDiscovery::show_header_tooltip(const RECT& anchor_screen_rect, std::wstring_view text) {

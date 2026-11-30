@@ -426,10 +426,12 @@ private:
         std::string message;
         std::string trace;
         bool from_file_open = false;
+        uint64_t arrival = 0;
     };
     struct DocumentWarningQueue {
         uint64_t document_id;
         std::vector<DocumentOpenWarning> warnings;
+        uint64_t arrival = 0;
     };
     struct FramePreviewOwner {
         uint64_t run_revision;
@@ -592,6 +594,7 @@ private:
     // Electron app's power-save blocker did.
     void sync_run_power_request();
     void release_run_power_request() noexcept;
+    void refresh_feature_states(bool quiet);
     void sync_taskbar_progress();
     void sync_live_backend_catalog();
     void start_backend(BackendLaunchOptions options);
@@ -694,7 +697,7 @@ private:
     struct NodeHintKey {
         enum class Kind : uint8_t {
             Label, SelectedOption, Tabs, OutputTag, PathField, PreviewBackdrop, PreviewMaximize, PreviewSwap,
-            ViewerControl
+            ViewerControl, SeedButton, LinkToggle, NoteMode
         };
         size_t node_index = 0;
         int port_id = 0;
@@ -713,15 +716,15 @@ private:
     struct NodeHintTarget {
         NodeHintKey key;
         preview::PaneRect anchor;
-        std::string_view text;
+        std::string text;
     };
     enum class NodeHintSource { Pointer, Focus };
     std::string_view preview_control_hint_label(NodeHintKey::Kind kind) const noexcept;
-    std::optional<NodeHintTarget> preview_control_hint(const InlineCard& card, NodeHintKey::Kind kind) const noexcept;
+    std::optional<NodeHintTarget> preview_control_hint(const InlineCard& card, NodeHintKey::Kind kind) const;
     std::string_view viewer_control_hint_label(PreviewDockButton button) const noexcept;
     std::string_view visible_viewer_control_hint_label(PreviewDockButton button) const noexcept;
-    std::optional<NodeHintTarget> viewer_control_hint(PreviewDockButton button) const noexcept;
-    std::optional<NodeHintTarget> hit_viewer_input_hint(float x, float y) const noexcept;
+    std::optional<NodeHintTarget> viewer_control_hint(PreviewDockButton button) const;
+    std::optional<NodeHintTarget> hit_viewer_input_hint(float x, float y) const;
     std::optional<NodeHintTarget> hit_input_hint(size_t node_index, float x, float y);
     std::optional<NodeHintTarget> pointed_input_hint();
     std::optional<NodeHintTarget> focused_input_hint();
@@ -1005,7 +1008,8 @@ private:
     void check_deferred_open();
     void track_staged_catalog_document();
     bool check_live_catalog_revalidation();
-    enum class EditorToastKind { OpenInformation, Error, ExecutionRunning, ExecutionPaused };
+    // A Warning (the backend's, during a run) stays until its close button is used.
+    enum class EditorToastKind { OpenInformation, Error, Warning, ExecutionRunning, ExecutionPaused };
     struct EditorToast {
         struct Reflow {
             float from_stack_offset;
@@ -1277,6 +1281,7 @@ private:
     ExplorerDragPayload explorer_drag_{};
     std::optional<std::filesystem::path> pending_dropped_open_path_;
     std::optional<uint64_t> pending_canvas_drop_warning_document_;
+    uint64_t pending_canvas_drop_warning_arrival_ = 0;
     struct ActiveOpenRequest {
         uint64_t request_id = 0;
         std::filesystem::path path;
@@ -1308,6 +1313,9 @@ private:
     // Cached backend execution & dependency snapshots (updated strictly on kWmAppBackendEvent / explicit commands).
     ExecutionSnapshot cached_exec_snap_;
     std::deque<EditorErrorAlert> editor_errors_;
+    // Alerts take their turn in the order they came; the shown count numbers them "(i/n)" until none is left.
+    uint64_t next_editor_alert_arrival_ = 1;
+    size_t editor_alerts_shown_ = 0;
     std::optional<DocumentWarningQueue> document_open_warnings_;
     std::optional<FramePreviewOwner> frame_preview_owner_;
     std::unordered_map<std::string, ConnectedPreviewBinding> connected_preview_sources_;
@@ -1771,6 +1779,7 @@ private:
     std::optional<uint64_t> backend_start_after_revision_;
     bool backend_start_requested_ = false;
     std::optional<std::pair<uint64_t, uint64_t>> observed_authored_graph_;
+    SettledNodeIds settled_node_ids_;
     std::vector<EditorToast> editor_toasts_;
     bool editor_toast_stack_changed_ = false;
     std::optional<editor_modal_motion::Clock::time_point> editor_toast_deadline_;

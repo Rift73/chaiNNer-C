@@ -69,6 +69,7 @@ private:
         bool is_note = false;
         preview::PaneRect cutout{};
         bool icon_toggle = false;
+        float stroke = 0.0f; // The field's border width in screen pixels.
         bool is_grouped_choice() const noexcept;
         std::optional<size_t> selected_grouped_choice() const noexcept;
     };
@@ -152,32 +153,31 @@ private:
     bool has_stock_edit_context_menu() const noexcept;
     void show_edit_context_menu(Win32App& app, POINT screen_point);
     static LRESULT CALLBACK edit_context_menu_proc(HWND edit, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR context);
-    static LRESULT CALLBACK multiline_cue_proc(HWND edit, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR context);
-    void refresh_multiline_cue();
     void remove_invalid_characters(Win32App& app);
     void hide_invalid_character_hint(Win32App& app);
     bool uses_theme_colors() const noexcept;
-    void sync_themed_colors(const ThemePalette& theme);
+    RgbaColor fill_under(Win32App& app, float x) const;
+    void sync_themed_colors(const ThemePalette& theme, const RgbaColor& bg);
     bool finish_command_edit(Win32App& app, bool keep_invalid_number, bool snapshot);
     void close(Win32App& app, bool restore_focus);
     void position(Win32App& app, const Field& field);
     void position(Win32App& app, const preview::PaneRect& inner, float font_px, float zoom,
-                  const preview::PaneRect& cutout = {});
+                  const preview::PaneRect& cutout = {}, bool text_box = false);
 
     HWND edit_ = nullptr;
     HFONT font_ = nullptr;
     HBRUSH brush_ = nullptr;
     int font_height_ = 0;
+    int font_ascent_ = 0; // GDI ascent and line height of font_, in pixels.
+    int font_line_ = 0;
     RECT edit_rect_{};
     preview::PaneRect maximized_edit_layout_;
     std::optional<BYTE> maximized_edit_alpha_;
     std::optional<RECT> edit_clip_; // No region when unclipped, an empty region when wholly outside the canvas.
     RECT edit_cutout_{};
-    std::wstring multiline_cue_;
     COLORREF themed_bg_ = 0;
     COLORREF themed_fg_ = 0;
-    COLORREF multiline_cue_ink_ = 0;
-    bool multiline_cue_visible_ = false;
+    COLORREF cue_ink_ = 0;
     preview::PaneRect keyboard_focus_bounds_;
     float keyboard_checkbox_zoom_ = 0.0f;
     std::optional<Target> last_field_;

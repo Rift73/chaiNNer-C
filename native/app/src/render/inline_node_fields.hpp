@@ -65,6 +65,23 @@ preview::PaneRect inline_input_edit_bounds(
     const preview::PaneRect& field, const InputSchema& input, float zoom
 ) noexcept;
 preview::PaneRect small_number_edit_bounds(preview::PaneRect bounds, float zoom) noexcept;
+// Where a text or number field's text sits, inside its border and padding; the field's editor covers only this.
+preview::PaneRect inline_input_text_bounds(
+    const preview::PaneRect& field, const InputSchema& input, float zoom, float stroke
+) noexcept;
+// Where the frame-seek number box's text sits.
+preview::PaneRect frame_seek_number_text_bounds(const preview::PaneRect& number, float zoom) noexcept;
+// A native editor's rectangle on whole pixels for one line of `font_px` text in the text box `text`.
+preview::PaneRect inline_editor_line_bounds(const preview::PaneRect& text, float font_px, const FontAtlas& font) noexcept;
+// The native editor's rectangle on whole pixels: the text box, one line tall and centred like the resting text
+// unless multi-line.
+preview::PaneRect inline_field_editor_bounds(const preview::PaneRect& field, const InputSchema& input,
+    float zoom, float stroke, const FontAtlas& font) noexcept;
+// Chakra's focused outline input around `box` (radius in pixels); `square_left` beside a left addon.
+void append_input_focus_ring(FrameScene& scene, const preview::PaneRect& box, float zoom, float stroke,
+    float radius, const RgbaColor& accent, bool square_left = false);
+void append_inline_input_focus(FrameScene& scene, const preview::PaneRect& field, const InputSchema& input,
+    float zoom, float stroke, const RgbaColor& accent);
 std::string_view inline_text_placeholder(const InputSchema& input) noexcept;
 RgbaColor inline_text_ink(bool light, bool placeholder) noexcept;
 void append_inline_text_field(

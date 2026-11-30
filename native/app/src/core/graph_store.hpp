@@ -476,4 +476,16 @@ private:
     uint64_t runtime_output_revision_ = 0;
 };
 
+// The node ids of the last settled chain. A node that leaves the chain by any edit, undo, redo or document
+// replacement is reported once, in the order the chain held it; a node that keeps its id is never reported.
+// Called after a document replacement is complete, so reopening a chain with the same ids reports nothing.
+class SettledNodeIds {
+public:
+    std::vector<std::string> take_departed(const GraphStore& store);
+
+private:
+    uint64_t topology_revision_ = 0;
+    std::vector<std::string> ids_;
+};
+
 } // namespace cn::app

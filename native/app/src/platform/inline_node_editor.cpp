@@ -1,4 +1,6 @@
 #include "platform/inline_node_editor.hpp"
+
+#include "platform/edit_cue.hpp"
 #include "platform/editor_automation.hpp"
 #include "platform/editor_window_messages.hpp"
 
@@ -32,16 +34,14 @@ constexpr UINT_PTR kNumberStepperTimer = 0x73E1;
 constexpr UINT_PTR kInvalidCharacterTimer = 0x73E2;
 // Stock TextInput.tsx clears its invalid-character tooltip after 5 seconds.
 constexpr UINT kInvalidCharacterHintMs = 5000;
-constexpr UINT_PTR kMultilineCueSubclass = 1;
 constexpr UINT_PTR kEditContextMenuSubclass = 2;
 constexpr UINT kDraftCommitDelayMs = 500;
 constexpr UINT kNumberRepeatDelayMs = 300;
 constexpr UINT kNumberRepeatIntervalMs = 50;
 constexpr int kImageNameLimit = 64;
-constexpr COLORREF kEditBackground = RGB(45, 55, 72);
-constexpr COLORREF kEditForeground = RGB(227, 232, 242);
 constexpr COLORREF kNoteEditBackground = RGB(255, 255, 170); // #ffffaa sticky-note yellow
 constexpr COLORREF kNoteEditForeground = RGB(26, 32, 44);    // gray.800 #1A202C
+constexpr COLORREF kNoteEditPlaceholder = RGB(223, 179, 73); // the resting note's #d69e2e at 78 % over #ffffaa
 // Bitwise AND mask for R2_MASKPEN over #FFFFAA paper with #1A202C foreground text:
 //   #FFFFAA & #9AE6FF = #9AE6AA (crisp green.200 mint ruled line)
 //   #1A202C & #9AE6FF = #1A202C (text ink remains bit-for-bit untouched)
@@ -52,6 +52,24 @@ struct NoteEditSubclassState {
     WNDPROC orig_proc = nullptr;
     float zoom = 1.0f;
 };
+
+// Stock's note Textarea scrolls with overflowY auto: the bar shows only while the text overflows.
+void fit_note_scrollbar(HWND hwnd) noexcept {
+    RECT fmt{};
+    ::SendMessageW(hwnd, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&fmt));
+    const HDC dc = ::GetDC(hwnd);
+    if (!dc) return;
+    TEXTMETRICW tm{};
+    const HGDIOBJ old_font = ::SelectObject(dc, reinterpret_cast<HFONT>(::SendMessageW(hwnd, WM_GETFONT, 0, 0)));
+    const BOOL got_tm = ::GetTextMetricsW(dc, &tm);
+    ::SelectObject(dc, old_font);
+    ::ReleaseDC(hwnd, dc);
+    if (!got_tm || tm.tmHeight <= 0) return;
+    const auto lines = static_cast<LONG>(::SendMessageW(hwnd, EM_GETLINECOUNT, 0, 0));
+    const bool overflows = lines * tm.tmHeight > fmt.bottom - fmt.top;
+    const bool shown = (::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VSCROLL) != 0;
+    if (overflows != shown) ::ShowScrollBar(hwnd, SB_VERT, overflows);
+}
 
 LRESULT CALLBACK note_edit_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     auto* state = reinterpret_cast<NoteEditSubclassState*>(::GetPropW(hwnd, kNoteEditSubclassProp));
@@ -113,6 +131,10 @@ LRESULT CALLBACK note_edit_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam, LPA
         // Trigger a coalesced non-erasing repaint so ruled lines stay continuous during
         // incremental native EDIT typing, IME composition, selection, and scrolling.
         ::InvalidateRect(hwnd, nullptr, FALSE);
+    }
+    if (msg == WM_CHAR || msg == WM_KEYDOWN || msg == WM_PASTE || msg == WM_CUT || msg == WM_CLEAR || msg == WM_UNDO
+        || msg == WM_SETTEXT || msg == WM_IME_ENDCOMPOSITION || msg == WM_SIZE || msg == WM_SETFONT) {
+        fit_note_scrollbar(hwnd);
     }
     return res;
 }
@@ -365,6 +387,7 @@ std::optional<InlineNodeEditor::Field> InlineNodeEditor::locate(
                         static_cast<float>(viewport.zoom)).corner_content
                     : preview::PaneRect{},
                 .icon_toggle = icon_toggle,
+                .stroke = layout.control_border_px,
             };
         }
         break;
@@ -657,13 +680,19 @@ bool InlineNodeEditor::begin_name(Win32App& app, Target target, std::string_view
     edit_ = edit;
     edit_kind_ = InputEditorKind::Generic;
     multiline_ = false;
-    brush_ = ::CreateSolidBrush(kEditBackground);
     ::SendMessageW(edit, EM_SETLIMITTEXT, image ? kImageNameLimit : 0x7FFFFFFEu, 0);
     const float zoom = static_cast<float>(screen_viewport(app).zoom);
     position(app, bounds, 16.0f * zoom, zoom);
     if (edit_) {
         ::ShowWindow(edit, SW_SHOWNA);
         ::SetFocus(edit);
+        // The EDIT's own caret is two pixels taller than its one-line client and would cross the box's border.
+        RECT client{};
+        UINT caret_width = 1;
+        if (::GetClientRect(edit, &client) && ::SystemParametersInfoW(SPI_GETCARETWIDTH, 0, &caret_width, 0)
+            && ::CreateCaret(edit, nullptr, static_cast<int>(caret_width), client.bottom)) {
+            ::ShowCaret(edit);
+        }
         ::SendMessageW(edit, EM_SETSEL, 0, -1);
         if (!image) app.graph_accessibility_.structure_changed();
     }
@@ -701,7 +730,8 @@ bool InlineNodeEditor::begin_frame_seek_number(
     multiline_ = false;
     ::SetWindowSubclass(edit, edit_context_menu_proc, kEditContextMenuSubclass, reinterpret_cast<DWORD_PTR>(&app));
     ::SendMessageW(edit, EM_SETLIMITTEXT, 256u, 0);
-    position(app, inner, 12.0f * zoom, zoom);
+    position(app, inline_editor_line_bounds(frame_seek_number_text_bounds(bounds, zoom), 12.0f * zoom, app.font_atlas_),
+        12.0f * zoom, zoom, {}, true);
     if (edit_ != edit) return false;
     ::ShowWindow(edit, SW_SHOWNA);
     ::SetFocus(edit);
@@ -1041,7 +1071,6 @@ bool InlineNodeEditor::begin(Win32App& app, const Target& target, const Field& f
     note_edit_ = field.is_note;
     DWORD style = WS_CHILD | ES_LEFT | ES_NOHIDESEL;
     style |= multiline_ ? (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) : ES_AUTOHSCROLL;
-    if (note_edit_) style |= WS_VSCROLL;
     const HWND edit = ::CreateWindowExW(
         0, L"EDIT", L"", style, 0, 0, 0, 0, app.hwnd_, nullptr, app.hinstance_, nullptr);
     if (!edit) {
@@ -1074,15 +1103,7 @@ bool InlineNodeEditor::begin(Win32App& app, const Target& target, const Field& f
             clear_invalid_number(app, target);
         }
     }
-    if (multiline_) {
-        ::SetWindowTextW(edit, multiline_display_text(initial).c_str());
-    } else {
-        ::SetWindowTextW(edit, initial.c_str());
-        if (kind == InputEditorKind::Text) {
-            const auto placeholder = to_wide(inline_text_placeholder(*field.input));
-            ::SendMessageW(edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(placeholder.c_str()));
-        }
-    }
+    ::SetWindowTextW(edit, multiline_ ? multiline_display_text(initial).c_str() : initial.c_str());
     // Allow the full ordinary text range in the native draft. Schema limits are applied on publish,
     // after normalizing CRLF and removing characters filtered by the schema.
     ::SendMessageW(edit, EM_SETLIMITTEXT, kind == InputEditorKind::Text ? 0x7FFFFFFEu : 256u, 0);
@@ -1094,26 +1115,26 @@ bool InlineNodeEditor::begin(Win32App& app, const Target& target, const Field& f
     }
     if (note_edit_) {
         brush_ = ::CreateSolidBrush(kNoteEditBackground);
+        // The cue goes under the ruled lines, which paint over whatever the EDIT painted.
+        if (!attach_edit_cue(edit, to_wide(app.translate("node.note.placeholder", "Note Text")), kNoteEditPlaceholder)) {
+            app.set_notice("Could not show the input's placeholder.", true);
+        }
         attach_note_edit_ruled_lines(edit, static_cast<float>(screen_viewport(app).zoom));
         app.chrome_.editing_note_node_id = target.node;
         app.force_present_ = true;
-    } else if (multiline_) {
+    } else if (kind == InputEditorKind::Text) {
+        // The resting field's placeholder, painted in its ink until text is typed. Stock number inputs have none.
         const auto placeholder = inline_text_placeholder(*field.input);
-        multiline_cue_ = to_wide(placeholder.substr(0, utf8_snap_to_boundary(placeholder, kInlineTextDisplayBytes)));
-        if (!multiline_cue_.empty()) {
-            if (::SetWindowSubclass(edit, multiline_cue_proc, kMultilineCueSubclass, reinterpret_cast<DWORD_PTR>(this))) {
-                refresh_multiline_cue();
-            } else {
-                multiline_cue_.clear();
-            }
+        if (!attach_edit_cue(edit,
+                to_wide(placeholder.substr(0, utf8_snap_to_boundary(placeholder, kInlineTextDisplayBytes))), cue_ink_)) {
+            app.set_notice("Could not show the input's placeholder.", true);
         }
-    } else if (!uses_theme_colors()) {
-        brush_ = ::CreateSolidBrush(kEditBackground);
     }
     ++edit_session_;
     position(app, field);
     if (edit_ != edit) return false;
     ::ShowWindow(edit, SW_SHOWNA);
+    app.force_present_ = true; // The focused field outline.
     ::SetFocus(edit);
     ::SendMessageW(edit, EM_SETSEL, select_text ? 0 : static_cast<WPARAM>(-1), -1);
     return true;
@@ -1920,9 +1941,10 @@ bool InlineNodeEditor::on_command(Win32App& app, WPARAM command, HWND sender) {
     if (!edit_ || sender != edit_) return false;
     if (HIWORD(command) == EN_CHANGE) {
         dirty_ = true;
+        // The EDIT's caret reaches past its one-line client onto the canvas; a present repaints what it left there.
+        if (rename_target_) app.force_present_ = true;
         if (edit_kind_ == InputEditorKind::Text) {
             remove_invalid_characters(app);
-            refresh_multiline_cue();
             schedule_publish(app);
         } else {
             cancel_publish(app);
@@ -2008,70 +2030,35 @@ bool InlineNodeEditor::on_timer(Win32App& app, UINT_PTR timer) {
 }
 
 bool InlineNodeEditor::uses_theme_colors() const noexcept {
-    return !note_edit_ && (multiline_
-        || edit_kind_ == InputEditorKind::Number
-        || edit_kind_ == InputEditorKind::Slider
-        || edit_kind_ == InputEditorKind::VideoSeek);
+    return !note_edit_;
 }
 
 HBRUSH InlineNodeEditor::edit_brush(HWND sender, HDC dc) const noexcept {
     if (!edit_ || sender != edit_ || !brush_) return nullptr;
-    const bool themed = uses_theme_colors();
-    ::SetTextColor(dc, note_edit_ ? kNoteEditForeground : (themed ? themed_fg_ : kEditForeground));
-    ::SetBkColor(dc, note_edit_ ? kNoteEditBackground : (themed ? themed_bg_ : kEditBackground));
+    ::SetTextColor(dc, note_edit_ ? kNoteEditForeground : themed_fg_);
+    ::SetBkColor(dc, note_edit_ ? kNoteEditBackground : themed_bg_);
     return brush_;
 }
 
-void InlineNodeEditor::refresh_multiline_cue() {
-    if (!edit_ || multiline_cue_.empty()) return;
-    const bool visible = ::GetWindowTextLengthW(edit_) == 0 && !accessibility::native_text_composing(edit_);
-    if (std::exchange(multiline_cue_visible_, visible) != visible) {
-        // The EDIT can repaint only the changed glyphs; clear or restore the whole cue.
-        ::InvalidateRect(edit_, nullptr, TRUE);
-    }
-}
-
-LRESULT CALLBACK InlineNodeEditor::multiline_cue_proc(
-    HWND edit, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR context
-) {
-    if (msg == WM_NCDESTROY) {
-        ::RemoveWindowSubclass(edit, multiline_cue_proc, id);
-        return ::DefSubclassProc(edit, msg, wp, lp);
-    }
-    auto& self = *reinterpret_cast<InlineNodeEditor*>(context);
-    if (msg == WM_IME_STARTCOMPOSITION && self.edit_ == edit
-        && std::exchange(self.multiline_cue_visible_, false)) {
-        ::InvalidateRect(edit, nullptr, TRUE);
-    }
-    const LRESULT result = ::DefSubclassProc(edit, msg, wp, lp);
-    if (self.edit_ != edit) return result;
-    if (msg == WM_IME_ENDCOMPOSITION || msg == WM_SETTEXT) self.refresh_multiline_cue();
-    if ((msg != WM_PAINT && msg != WM_PRINTCLIENT) || !self.multiline_cue_visible_
-        || ::GetWindowTextLengthW(edit) != 0 || accessibility::native_text_composing(edit)) return result;
-
-    const bool hide_caret = msg == WM_PAINT && ::HideCaret(edit);
-    const HDC dc = msg == WM_PAINT ? ::GetDC(edit) : reinterpret_cast<HDC>(wp);
-    if (dc) {
-        if (const int saved = ::SaveDC(dc)) {
-            RECT rect{};
-            ::SendMessageW(edit, EM_GETRECT, 0, reinterpret_cast<LPARAM>(&rect));
-            if (const HFONT font = reinterpret_cast<HFONT>(::SendMessageW(edit, WM_GETFONT, 0, 0))) {
-                ::SelectObject(dc, font);
-            }
-            ::SetBkMode(dc, TRANSPARENT);
-            ::SetTextColor(dc, self.multiline_cue_ink_);
-            ::DrawTextW(dc, self.multiline_cue_.c_str(), static_cast<int>(self.multiline_cue_.size()), &rect,
-                DT_EDITCONTROL | DT_WORDBREAK | DT_NOPREFIX);
-            ::RestoreDC(dc, saved);
+RgbaColor InlineNodeEditor::fill_under(Win32App& app, float x) const {
+    // A node title's rename box is see-through over the header's gradient; fields sit on bg-700.
+    if (rename_target_ && rename_target_->input < 0) {
+        const auto& store = app.controller_.store();
+        const auto& geometry = app.synced_scene_geometry();
+        if (const auto index = store.find_node_index(rename_target_->node); index && *index < geometry.nodes().size()) {
+            const auto& entry = geometry.nodes()[*index];
+            const auto viewport = screen_viewport(app);
+            const float z = static_cast<float>(viewport.zoom);
+            const float left = static_cast<float>(viewport.world_to_screen_x(entry.box.x)) + entry.card_border * z;
+            const float right = left + (static_cast<float>(entry.box.width) - 2.0f * entry.card_border) * z;
+            return node_header_color_at(app.editor_catalog(), store.nodes()[*index],
+                geometry.card_state(*index).mode.effectively_disabled(), app.resolved_theme_, left, right, x);
         }
-        if (msg == WM_PAINT) ::ReleaseDC(edit, dc);
     }
-    if (hide_caret) ::ShowCaret(edit);
-    return result;
+    return app.resolved_theme_.bg_700;
 }
 
-void InlineNodeEditor::sync_themed_colors(const ThemePalette& theme) {
-    const auto& bg = theme.bg_700;
+void InlineNodeEditor::sync_themed_colors(const ThemePalette& theme, const RgbaColor& bg) {
     const COLORREF background = RGB(bg.r8(), bg.g8(), bg.b8());
     const auto ink_over_background = [&](bool placeholder) {
         const auto ink = inline_text_ink(theme.is_light, placeholder);
@@ -2085,12 +2072,13 @@ void InlineNodeEditor::sync_themed_colors(const ThemePalette& theme) {
         const HBRUSH brush = ::CreateSolidBrush(background);
         if (!brush) return;
         if (const auto old = std::exchange(brush_, brush)) ::DeleteObject(old);
-    } else if (foreground == themed_fg_ && cue == multiline_cue_ink_) {
+    } else if (foreground == themed_fg_ && cue == cue_ink_) {
         return;
     }
     themed_bg_ = background;
     themed_fg_ = foreground;
-    multiline_cue_ink_ = cue;
+    cue_ink_ = cue;
+    set_edit_cue_ink(edit_, cue);
     ::InvalidateRect(edit_, nullptr, TRUE);
 }
 
@@ -2258,11 +2246,12 @@ void InlineNodeEditor::close(Win32App& app, bool restore_focus) {
     dirty_ = false;
     cancel_publish(app);
     ::DestroyWindow(edit);
-    multiline_cue_.clear();
-    multiline_cue_visible_ = false;
+    app.force_present_ = true;
     if (font_) ::DeleteObject(std::exchange(font_, nullptr));
     if (brush_) ::DeleteObject(std::exchange(brush_, nullptr));
     font_height_ = 0;
+    font_ascent_ = 0;
+    font_line_ = 0;
     edit_rect_ = {};
     maximized_edit_layout_ = {};
     maximized_edit_alpha_.reset();
@@ -2277,25 +2266,26 @@ void InlineNodeEditor::position(Win32App& app, const Field& field) {
         position(app, field.bounds, 14.0f * zoom, zoom, field.cutout);
     } else {
         const float size = edit_kind_ == InputEditorKind::Slider ? 12.0f : 14.0f;
-        position(app, inline_input_edit_bounds(field.bounds, *field.input, zoom), size * zoom, zoom, field.cutout);
+        position(app, inline_field_editor_bounds(field.bounds, *field.input, zoom, field.stroke, app.font_atlas_),
+            size * zoom, zoom, field.cutout, true);
     }
 }
 
 void InlineNodeEditor::position(
     Win32App& app, const preview::PaneRect& inner, float font_px, float zoom,
-    const preview::PaneRect& cutout
+    const preview::PaneRect& cutout, bool text_box
 ) {
     if (!inner.valid()) {
         finish(app, true);
         return;
     }
-    if (uses_theme_colors()) sync_themed_colors(app.resolved_theme_);
+    if (uses_theme_colors()) sync_themed_colors(app.resolved_theme_, fill_under(app, inner.center_x()));
     // Note body is already inset by kNoteBorderDip inside the border (exact 280x150 at x+0.67,y+40.67).
-    const float inset = note_edit_ ? 0.0f : zoom;
-    const float side_inset = rename_target_ && rename_target_->input < 0 ? 0.0f : inset;
-    const float top = multiline_ ? inner.y0 + inset
+    // A field's editor rectangle (text_box) is already exact: inside the border, on the resting text's line.
+    const float inset = note_edit_ || text_box ? 0.0f : zoom;
+    const float top = multiline_ || text_box ? inner.y0 + inset
         : std::max(inner.y0 + inset, inner.center_y() - font_px * 0.6f);
-    preview::PaneRect editor{inner.x0 + side_inset, top, inner.x1 - side_inset, inner.y1 - inset};
+    preview::PaneRect editor{inner.x0 + inset, top, inner.x1 - inset, inner.y1 - inset};
     auto canvas = seek_number_target_ ? app.frame_seek_bounds() : canvas_bounds(app);
     maximized_edit_layout_ = app.maximized_preview_ ? editor : preview::PaneRect{};
     if (app.maximized_viewer_motion_) {
@@ -2330,6 +2320,43 @@ void InlineNodeEditor::position(
             ::SetLayeredWindowAttributes(edit_, 0, 255u, LWA_ALPHA);
         }
         maximized_edit_alpha_.reset();
+    }
+    const int px = std::max(1, static_cast<int>(std::lround(font_px)));
+    if (px != font_height_) {
+        const HFONT font = ::CreateFontW(-px, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                         DEFAULT_PITCH, app.shell_.body_font_face());
+        if (font) {
+            ::SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+            if (font_) ::DeleteObject(font_);
+            font_ = font;
+            font_height_ = px;
+            font_ascent_ = 0;
+            if (const HDC dc = ::GetDC(edit_)) {
+                const HGDIOBJ old = ::SelectObject(dc, font);
+                if (TEXTMETRICW metrics{}; ::GetTextMetricsW(dc, &metrics)) {
+                    font_ascent_ = metrics.tmAscent;
+                    font_line_ = metrics.tmHeight;
+                }
+                ::SelectObject(dc, old);
+                ::ReleaseDC(edit_, dc);
+            }
+        }
+    }
+    if (text_box && !multiline_ && font_ascent_ > 0) {
+        // The EDIT puts its baseline one GDI ascent below its top; put it on the resting text's baseline. One
+        // line tall, so the EDIT's own line repaints cover its whole client and caret.
+        const auto& atlas = app.font_atlas_;
+        const float ascent = atlas.base_px > 0.0f ? atlas.ascent * font_px / atlas.base_px : font_px;
+        editor.y0 += ascent - static_cast<float>(font_ascent_);
+        editor.y1 = editor.y0 + static_cast<float>(font_line_);
+    } else if (rename_target_ && font_line_ > 0) {
+        // One line, for the same reason, centred in the box (not in editor, whose top is font-based) and kept
+        // inside its border so the focus ring stays whole.
+        const float box_top = inner.y0 + inset;
+        const float box_bottom = inner.y1 - inset;
+        editor.y0 = std::max(box_top, (box_top + box_bottom - static_cast<float>(font_line_)) * 0.5f);
+        editor.y1 = std::min(box_bottom, editor.y0 + static_cast<float>(font_line_));
     }
     RECT bounds{};
     RECT clip{};
@@ -2382,18 +2409,6 @@ void InlineNodeEditor::position(
         edit_cutout_ = cutout_local;
     }
     if (!visible) return;
-    const int px = std::max(1, static_cast<int>(std::lround(font_px)));
-    if (px != font_height_) {
-        const HFONT font = ::CreateFontW(-px, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                         DEFAULT_PITCH, app.shell_.body_font_face());
-        if (font) {
-            ::SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-            if (font_) ::DeleteObject(font_);
-            font_ = font;
-            font_height_ = px;
-        }
-    }
     if (note_edit_) {
         update_note_edit_ruled_zoom(edit_, zoom);
     }
@@ -2412,15 +2427,11 @@ void InlineNodeEditor::position(
             rc.bottom = std::max(rc.top + 1, rc.bottom - pad_y);
             ::SendMessageW(edit_, EM_SETRECTNP, 0, reinterpret_cast<LPARAM>(&rc));
             ::InvalidateRect(edit_, nullptr, TRUE);
-        } else if (edit_kind_ == InputEditorKind::Slider || edit_kind_ == InputEditorKind::VideoSeek) {
-            // Match stock small AdvancedNumberInput padding (pl={1} = 4px inside the 1px border;
-            // pr={4} = 16px is already reserved outside edit_ by inline_input_edit_bounds).
-            const WORD left = static_cast<WORD>(std::lround(std::min(4.0f * zoom, 30.0f)));
-            const WORD right = static_cast<WORD>(std::lround(std::min(zoom, 8.0f)));
-            ::SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(left, right));
+        } else if (text_box) {
+            ::SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(0, 0));
         } else {
-            const float padding = edit_kind_ == InputEditorKind::Text ? 12.0f : 5.0f;
-            const WORD margin = static_cast<WORD>(std::lround(std::min(padding * zoom, 30.0f)));
+            // RenameInput's px={2} inside its 1px border.
+            const WORD margin = static_cast<WORD>(std::lround(std::min(8.0f * zoom, 30.0f)));
             ::SendMessageW(edit_, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(margin, margin));
         }
     }
@@ -2453,7 +2464,8 @@ void InlineNodeEditor::synchronize(Win32App& app) {
         const auto layout = app.frame_seek_layout(target.node);
         if (target.document == app.controller_.store().document_id() && layout.number.valid()) {
             const float zoom = app.frame_seek_scale();
-            position(app, small_number_edit_bounds(layout.number, zoom), 12.0f * zoom, zoom);
+            position(app, inline_editor_line_bounds(frame_seek_number_text_bounds(layout.number, zoom), 12.0f * zoom,
+                app.font_atlas_), 12.0f * zoom, zoom, {}, true);
         } else {
             close(app, true);
         }
@@ -2493,6 +2505,23 @@ void InlineNodeEditor::append_keyboard_focus(Win32App& app, FrameScene& scene) c
                 app.chrome_, target.document, target.node, *field->input, field->effective, true);
             append_inline_slider_focus(scene, *field->input, display.value, field->track,
                 static_cast<float>(screen_viewport(app).zoom));
+        }
+        return;
+    }
+    if (edit_ && rename_target_) {
+        // RenameInput: a md Input (6px radius) whose transparent border takes the focus colour.
+        const float zoom = static_cast<float>(screen_viewport(app).zoom);
+        const auto& accent = app.resolved_theme_.accent;
+        append_input_focus_ring(scene, name_edit_bounds(app, *rename_target_), zoom, zoom, 6.0f * zoom,
+            {accent.r, accent.g, accent.b, 1.0f});
+        return;
+    }
+    if (edit_ && last_field_ && !seek_number_target_ && !note_edit_) {
+        if (app.maximized_preview_) return;
+        if (const auto field = locate(app, *last_field_)) {
+            const auto& accent = app.resolved_theme_.accent;
+            append_inline_input_focus(scene, field->bounds, *field->input, static_cast<float>(screen_viewport(app).zoom),
+                field->stroke, {accent.r, accent.g, accent.b, 1.0f});
         }
         return;
     }

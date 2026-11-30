@@ -671,7 +671,6 @@ bool BackendManager::start_run(BackendRunPayloadResult payload, uint64_t documen
             state_.status_text = effective_frame_preview ? "Rendering frame preview..." : "Running chain...";
             state_.last_error.clear();
             state_.run_failure.reset();
-            state_.last_warning.clear();
             state_.total_progress = 0.0;
             state_.finished_nodes = 0;
             state_.total_run_nodes = static_cast<int>(payload.runnable_node_ids.size());
@@ -763,6 +762,11 @@ std::unordered_map<std::string, RuntimeOutputUpdate> BackendManager::take_runtim
     return std::exchange(runtime_output_updates_, {});
 }
 
+std::vector<std::string> BackendManager::take_warnings() {
+    std::lock_guard lock(state_mutex_);
+    return std::exchange(warnings_, {});
+}
+
 bool BackendManager::is_sized_preview_broadcast(const JsonValue& event) noexcept {
     const JsonValue* sizes = event.find("previewSizes");
     return sizes != nullptr && !sizes->is_null();
@@ -843,11 +847,10 @@ bool BackendManager::request_stop(uint64_t preview_run_revision, std::string& pe
         active_run_.reply_settled = true;
         runtime_output_updates_.clear();
 
-        // Suppress any stale run error/warning from the stopped run; keep node_progress
+        // Suppress any stale run error from the stopped run; keep node_progress
         // intact until handle_stop confirms the worker is ready.
         state_.run_failure.reset();
         state_.last_error.clear();
-        state_.last_warning.clear();
         state_.exec_status = ExecutionStatus::Killing;
         state_.status_text = "Stopping run...";
         active_run_.waiting_for_sources = false;
@@ -970,10 +973,9 @@ void BackendManager::clear_error() {
     bool changed = false;
     {
         std::lock_guard<std::mutex> lock(state_mutex_);
-        if (!state_.last_error.empty() || !state_.last_warning.empty()) {
+        if (!state_.last_error.empty()) {
             state_.last_error.clear();
             state_.run_failure.reset();
-            state_.last_warning.clear();
             ++state_.revision;
             changed = true;
         }
@@ -993,12 +995,13 @@ void BackendManager::request_refresh_dependencies(bool include_packages_and_pyth
     queue_cv_.notify_one();
 }
 
-void BackendManager::request_refresh_features() {
+void BackendManager::request_refresh_features(bool quiet) {
     {
         std::lock_guard<std::mutex> lock(queue_mutex_);
         if (control_exit_) return;
         ControlTask t;
         t.kind = ControlTask::Kind::RefreshFeatures;
+        t.dep_quiet = quiet;
         queue_.push_back(std::move(t));
     }
     queue_cv_.notify_one();
@@ -1398,7 +1401,7 @@ void BackendManager::control_loop() {
                 handle_refresh_dependencies(task.dep_include_packages);
                 break;
             case ControlTask::Kind::RefreshFeatures:
-                handle_refresh_features();
+                handle_refresh_features(task.dep_quiet);
                 break;
             case ControlTask::Kind::ChangePackages:
                 handle_change_packages(task);
@@ -1557,7 +1560,6 @@ void BackendManager::handle_start(const BackendLaunchOptions& opts) {
         state_.frame_preview = false;
         state_.run_failure.reset();
         state_.last_error.clear();
-        state_.last_warning.clear();
         state_.startup = BackendStartupInfo{};
         state_.startup.attempt_id = attempt_id;
         state_.startup.is_initial_startup = opts.is_initial_startup;
@@ -2536,9 +2538,15 @@ void BackendManager::handle_stop(const ControlTask& task) {
                 }
             }
         } else {
+            // Clearing the node ends its individual executor. A fresh ticket supersedes any clear queued for it.
             ControlTask clear;
             clear.run_port = port;
             clear.node_id = task.node_id;
+            {
+                std::lock_guard lock(state_mutex_);
+                clear.cache_clear_ticket = ++next_cache_clear_ticket_;
+                pending_source_clears_[clear.node_id] = clear.cache_clear_ticket;
+            }
             handle_clear_node_cache(clear);
             kill_ok = true;
         }
@@ -2593,7 +2601,6 @@ void BackendManager::handle_stop(const ControlTask& task) {
         state_.finished_nodes = 0;
         state_.total_run_nodes = 0;
         state_.frame_preview = false;
-        state_.last_warning.clear();
         state_.last_error.clear();
         state_.run_failure.reset();
 
@@ -2885,7 +2892,7 @@ void BackendManager::handle_refresh_dependencies(bool include_packages_and_pytho
     });
 }
 
-void BackendManager::handle_refresh_features() {
+void BackendManager::handle_refresh_features(bool quiet) {
     if (dep_mutation_in_flight_.load(std::memory_order_acquire)) {
         return;
     }
@@ -2906,18 +2913,21 @@ void BackendManager::handle_refresh_features() {
                 /*reject_if_mutating=*/true,
                 guard_err
             )) {
+            if (quiet) return;
             dep_state_.features_refreshing = false;
             bump_dep_revision_locked();
             return;
         }
-        dep_state_.features_refreshing = true;
-        dep_state_.features_error.clear();
-        bump_dep_revision_locked();
+        if (!quiet) {
+            dep_state_.features_refreshing = true;
+            dep_state_.features_error.clear();
+            bump_dep_revision_locked();
+        }
     }
-    notify();
+    if (!quiet) notify();
 
     dep_cancel_.reset();
-    dep_thread_ = std::thread([this, session]() {
+    dep_thread_ = std::thread([this, session, quiet]() {
         bool feat_ok = false;
         std::shared_ptr<FeatureStateMap> new_features;
         std::string feat_err;
@@ -2945,6 +2955,7 @@ void BackendManager::handle_refresh_features() {
 
         const OwnedSessionInfo current = owned_session_info();
         bool should_notify = false;
+        std::string quiet_failure;
         {
             std::lock_guard<std::mutex> lock(state_mutex_);
             if (dep_state_.session_id == session.session_id) {
@@ -2952,19 +2963,29 @@ void BackendManager::handle_refresh_features() {
                     && current.session_id == session.session_id
                     && !dep_cancel_.is_cancelled()
                     && !dep_mutation_in_flight_.load(std::memory_order_acquire)) {
-                    if (feat_ok) {
-                        dep_state_.feature_states = std::move(new_features);
+                    // BackendContext.tsx's background re-read changes the states only when they differ,
+                    // and its failure is only logged; the Refresh button's read shows both.
+                    const bool changed = feat_ok
+                        && (!dep_state_.feature_states || *dep_state_.feature_states != *new_features);
+                    if (changed || (feat_ok && !quiet)) {
+                        if (changed) dep_state_.feature_states = std::move(new_features);
                         dep_state_.features_loaded = true;
                         dep_state_.features_error.clear();
+                        should_notify = true;
+                    } else if (quiet && !feat_err.empty()) {
+                        quiet_failure = std::move(feat_err);
                     } else if (!feat_err.empty()) {
                         dep_state_.features_error = std::move(feat_err);
                     }
                 }
-                dep_state_.features_refreshing = false;
-                bump_dep_revision_locked();
-                should_notify = true;
+                if (!quiet) {
+                    dep_state_.features_refreshing = false;
+                    should_notify = true;
+                }
+                if (should_notify) bump_dep_revision_locked();
             }
         }
+        if (!quiet_failure.empty()) write_app_log("Feature states could not be read again: " + quiet_failure);
         if (should_notify) {
             notify();
         }
@@ -4505,7 +4526,7 @@ void BackendManager::handle_sse_event(const SseEvent& ev, uint16_t port) {
             }
         } else if (ev.event == "execution-warning") {
             if (const JsonValue* msg = d.find("message"); msg && msg->is_string()) {
-                state_.last_warning = msg->as_string();
+                warnings_.push_back(msg->as_string());
                 changed = true;
             }
         }

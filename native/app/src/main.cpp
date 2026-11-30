@@ -5,6 +5,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <commctrl.h>
 #include <ole2.h>
 #include <shellapi.h>
 
@@ -18,10 +19,13 @@
 #include "platform/win32_app.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -98,8 +102,72 @@ std::optional<std::filesystem::path> resolved_path(const std::filesystem::path& 
     return cn::app::resolve_caller_cli_path(raw);
 }
 
-// The last chance of a fault nothing handled: one line in app.log with what is known, then the process ends as
-// it would have (the old app showed "An error occurred" for an unhandled error in its main process).
+// The window session's thread, the only one whose fault shows the box; 0 outside a window session (a command-line
+// run, help, a hidden start) and once the box was asked for, so that a second fault ends the program at once.
+std::atomic<DWORD> g_fault_box_thread{0};
+wchar_t g_fault_box_text[1024]{};
+HANDLE g_fault_box_shown = nullptr;
+// How long the faulted thread waits for the box to appear before it ends the program without it.
+constexpr DWORD kFaultBoxStartMs = 5000;
+LPTOP_LEVEL_EXCEPTION_FILTER g_runtime_exception_filter = nullptr;
+
+HRESULT CALLBACK fault_box_event(HWND /*dialog*/, UINT notification, WPARAM, LPARAM, LONG_PTR) {
+    if (notification == TDN_CREATED) ::SetEvent(g_fault_box_shown);
+    return S_OK;
+}
+
+// Runs on a thread of its own: the box's message loop serves only this thread's windows, so nothing of the
+// faulted thread's state (its windows, the locks its frames still hold) runs again while the box is open.
+DWORD WINAPI run_fault_box(void*) {
+    TASKDIALOG_BUTTON exit{IDCLOSE, L"Exit"};
+    TASKDIALOGCONFIG config{};
+    config.cbSize = sizeof(config);
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+    config.pszWindowTitle = L"An error occurred";
+    config.pszMainIcon = TD_ERROR_ICON;
+    config.pszMainInstruction = g_fault_box_text;
+    config.cButtons = 1;
+    config.pButtons = &exit;
+    config.nDefaultButton = IDCLOSE;
+    config.pfCallback = fault_box_event;
+    const HRESULT result = ::TaskDialogIndirect(&config, nullptr, nullptr, nullptr);
+    if (FAILED(result)) {
+        char line[96];
+        std::snprintf(line, sizeof(line), "The error box could not be shown (0x%08lX)", static_cast<unsigned long>(result));
+        cn::app::write_app_log_fault(line);
+    }
+    return 0;
+}
+
+// The old app's box for an unhandled error ("An error occurred", the error's message). Only its Exit choice is
+// kept: the program cannot go on after std::terminate, so Ignore would not be true, and Report would start a
+// browser from the failing process. The program ends when the box closes, or at once when the box does not
+// appear in time.
+void show_fault_box(const char* what) noexcept {
+    DWORD expected = ::GetCurrentThreadId();
+    if (!g_fault_box_thread.compare_exchange_strong(expected, 0)) return;
+    // At most 1000 bytes, so the text always fits with its terminator; a cut character becomes U+FFFD.
+    const int length = ::MultiByteToWideChar(CP_UTF8, 0, what, static_cast<int>(::strnlen(what, 1000)),
+        g_fault_box_text, static_cast<int>(std::size(g_fault_box_text)) - 1);
+    g_fault_box_text[length > 0 ? length : 0] = L'\0';
+    g_fault_box_shown = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    const HANDLE box = g_fault_box_shown ? ::CreateThread(nullptr, 0, run_fault_box, nullptr, 0, nullptr) : nullptr;
+    if (!box) {
+        cn::app::write_app_log_fault("The error box could not be started");
+        return;
+    }
+    // A box thread that ended first logged why; one that is still starting after the limit is left behind.
+    const HANDLE started[] = {box, g_fault_box_shown};
+    const DWORD first = ::WaitForMultipleObjects(2, started, FALSE, kFaultBoxStartMs);
+    if (first == WAIT_OBJECT_0 + 1) {
+        ::WaitForSingleObject(box, INFINITE);
+    } else if (first != WAIT_OBJECT_0) {
+        cn::app::write_app_log_fault("The error box did not appear in time");
+    }
+}
+
+// The last chance of a fault nothing handled: one line in app.log with what is known, then, in a window session,
+// the box, and the process ends as it would have.
 [[noreturn]] void log_terminate() noexcept {
     const char* what = "no exception";
     if (const std::exception_ptr current = std::current_exception()) {
@@ -114,6 +182,7 @@ std::optional<std::filesystem::path> resolved_path(const std::filesystem::path& 
     char line[1024];
     std::snprintf(line, sizeof(line), "Fatal error: std::terminate was called: %s", what);
     cn::app::write_app_log_fault(line);
+    show_fault_box(what);
     std::abort();
 }
 
@@ -123,6 +192,12 @@ LONG WINAPI log_unhandled_exception(EXCEPTION_POINTERS* info) {
     std::snprintf(line, sizeof(line), "Fatal error: unhandled exception 0x%08lX at %p",
         record ? record->ExceptionCode : 0ul, record ? record->ExceptionAddress : nullptr);
     cn::app::write_app_log_fault(line);
+    // The C runtime's own filter turns an unhandled C++ exception into std::terminate (and so the box); a hardware
+    // fault goes on to end the process, as the state it leaves is not known.
+    constexpr DWORD kCppException = 0xE06D7363;
+    if (record && record->ExceptionCode == kCppException && g_runtime_exception_filter) {
+        return g_runtime_exception_filter(info);
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -130,7 +205,7 @@ LONG WINAPI log_unhandled_exception(EXCEPTION_POINTERS* info) {
 
 int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE /*prev*/, PWSTR /*cmdline*/, int show_cmd) {
     std::set_terminate(log_terminate);
-    ::SetUnhandledExceptionFilter(log_unhandled_exception);
+    g_runtime_exception_filter = ::SetUnhandledExceptionFilter(log_unhandled_exception);
     cn::app::AppStartupOptions opts;
     opts.backend.exe_dir = executable_directory();
 
@@ -275,6 +350,7 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE /*prev*/, PWSTR /*cmdline*/, 
 
     // OLE STA initialization is required for RegisterDragDrop (IDropTarget) while also initializing COM STA.
     const HRESULT ole = ::OleInitialize(nullptr);
+    if (show_cmd != SW_HIDE) g_fault_box_thread = ::GetCurrentThreadId();
     int result = 0;
     {
         cn::app::Win32App app;

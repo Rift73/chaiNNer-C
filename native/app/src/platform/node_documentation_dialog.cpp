@@ -18,6 +18,7 @@
 #include "platform/clipboard_text.hpp"
 #include "platform/doc_preview_painter.hpp"
 #include "platform/inline_color_dialog.hpp"
+#include "platform/edit_cue.hpp"
 #include "platform/editor_automation.hpp"
 #include "platform/editor_modal_motion.hpp"
 #include "platform/inline_dropdown_popup.hpp"
@@ -419,24 +420,10 @@ int example_linked_group(const NodeSchema& schema, size_t input_index) noexcept 
         == InputGroupControlKind::Linked ? group_index : -1;
 }
 
-// LinkedInputsGroup.tsx's label; the input names are joined as an English list.
 std::wstring example_link_label(
     const I18nTranslator& translator, const NodeSchema& schema, const InputGroupControlSchema& group, bool linked
 ) {
-    std::string names;
-    for (size_t i = 0; i < group.input_indices.size(); ++i) {
-        if (i > 0) {
-            if (i + 1 == group.input_indices.size()) names += i == 1 ? " and " : ", and ";
-            else names += ", ";
-        }
-        names += schema.inputs[group.input_indices[i]].label;
-    }
-    return utf8_to_wide(linked
-        ? translator.translate_format("linkedInputs.currentlyLinked",
-            "The values of {{inputs}} are currently linked to the same value. Click here to undo this link.",
-            {{"inputs", names}})
-        : translator.translate_format("linkedInputs.clickToLink", "Click here to link {{inputs}} to the same value.",
-            {{"inputs", names}}));
+    return utf8_to_wide(input_group_button_tip(schema, group, linked, translator));
 }
 
 bool is_output_sequenced(const NodeSchema& schema, int output_id) noexcept {
@@ -1968,6 +1955,12 @@ struct NodeDocumentationDialog::Impl {
         return pal.is_light ? theme.body_ink : blend_rgb(pal.node_card_bg, theme.body_ink, 92, 100);
     }
 
+    // The resting field's placeholder ink over the preview card.
+    COLORREF example_placeholder_ink() const noexcept {
+        const auto ink = inline_text_ink(pal.is_light, true);
+        return blend_rgb(pal.node_card_bg, RGB(ink.r8(), ink.g8(), ink.b8()), static_cast<int>(std::lround(ink.a * 100.0f)), 100);
+    }
+
     static RECT field_rect(const preview::PaneRect& bounds) noexcept {
         return {std::lround(bounds.x0), std::lround(bounds.y0), std::lround(bounds.x1), std::lround(bounds.y1)};
     }
@@ -2016,8 +2009,8 @@ struct NodeDocumentationDialog::Impl {
             const auto edit = inline_input_edit_bounds(field, input, scale);
             auto& number = hit(edit, HitKind::ExampleNumber);
             number.keyboard_rect = field_rect(field);
-            number.editor_rect = number.r;
-            ::InflateRect(&number.editor_rect, -dip(4), -dip(2));
+            number.editor_rect = field_rect(
+                inline_field_editor_bounds(field, input, scale, row.layout.control_border_px, *canvas_font));
             const double step = number_draft_rules(input).controls_step;
             for (bool up : {true, false}) {
                 const auto limit = up ? input.max_value : input.min_value;
@@ -2035,9 +2028,8 @@ struct NodeDocumentationDialog::Impl {
         } else if (kind == InputEditorKind::Text || kind == InputEditorKind::File || kind == InputEditorKind::Directory) {
             const bool path = kind != InputEditorKind::Text;
             auto& text = hit(field, path ? HitKind::ExamplePath : HitKind::ExampleText);
-            text.editor_rect = field_rect(inline_input_edit_bounds(field, input, scale));
-            text.editor_rect.left += dip(path ? 32.0f : 8.0f);
-            ::InflateRect(&text.editor_rect, 0, -dip(2));
+            text.editor_rect = field_rect(
+                inline_field_editor_bounds(field, input, scale, row.layout.control_border_px, *canvas_font));
         }
     }
 
@@ -2969,6 +2961,25 @@ struct NodeDocumentationDialog::Impl {
             ::OffsetRect(&field, viewport.left, viewport.top - detail_scroll);
             if (::IsRectEmpty(&field)) field = {};
         }
+        const int font_height = dip(compact_number ? 12.0f : 14.0f);
+        apply_edit_font(example_edit, font_height, presented_example_font, presented_example_font_height);
+        if (!::IsRectEmpty(&field) && canvas_font && canvas_font->base_px > 0.0f
+            && (::GetWindowLongPtrW(example_edit, GWL_STYLE) & ES_MULTILINE) == 0) {
+            // As the node editor: one GDI line tall, with its baseline on the resting text's, so the EDIT's own
+            // line repaints cover its whole client and caret.
+            if (const HDC dc = ::GetDC(example_edit)) {
+                const HGDIOBJ old = ::SelectObject(dc, presented_example_font);
+                TEXTMETRICW metrics{};
+                const BOOL measured = ::GetTextMetricsW(dc, &metrics);
+                ::SelectObject(dc, old);
+                ::ReleaseDC(example_edit, dc);
+                if (measured) {
+                    const float ascent = canvas_font->ascent * static_cast<float>(font_height) / canvas_font->base_px;
+                    field.top += std::lround(ascent - static_cast<float>(metrics.tmAscent));
+                    field.bottom = field.top + metrics.tmHeight;
+                }
+            }
+        }
 
         const auto rect = field;
         const auto visible = viewport;
@@ -2995,8 +3006,6 @@ struct NodeDocumentationDialog::Impl {
             }
             presented_example_bounds = rect;
         }
-        apply_edit_font(example_edit, dip(compact_number ? 12.0f : 14.0f), presented_example_font,
-            presented_example_font_height);
     }
 
     void copy_example_linked_value(
@@ -3202,12 +3211,15 @@ struct NodeDocumentationDialog::Impl {
         }
         std::wstring cue;
         if (path) cue = example_path_prompt(*input);
-        else if (text_field) cue = utf8_to_wide(input->placeholder.empty() ? input->label : input->placeholder);
+        else if (text_field) cue = utf8_to_wide(inline_text_placeholder(*input));
         ::SendMessageW(example_edit, EM_SETREADONLY, path, 0);
         constexpr size_t max_edit_text = 0x7FFFFFFEu;
         const size_t limit = text_field ? input->max_length.value_or(max_edit_text) : max_edit_text;
         ::SendMessageW(example_edit, EM_SETLIMITTEXT, std::min(limit, max_edit_text), 0);
-        ::SendMessageW(example_edit, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(cue.c_str()));
+        if (!attach_edit_cue(example_edit, std::move(cue), example_placeholder_ink())) {
+            discard_example_edit();
+            return false;
+        }
         auto displayed = utf8_to_wide(text);
         if (multiline) displayed = multiline_display_text(displayed);
         ::SetWindowTextW(example_edit, displayed.c_str());
@@ -4448,7 +4460,18 @@ struct NodeDocumentationDialog::Impl {
                         return 0;
                     }
                     if (is_example_edit_hit(hit)) {
-                        focus_example_edit(hit.input_id, false);
+                        if (focus_example_edit(hit.input_id, false) && example_edit) {
+                            // Stock inputs put the caret where the click lands: past the text when right of it.
+                            POINT point = pt;
+                            ::MapWindowPoints(hwnd, example_edit, &point, 1);
+                            RECT client{};
+                            ::GetClientRect(example_edit, &client);
+                            point.x = std::clamp(point.x, client.left, std::max(client.left, client.right - 1));
+                            point.y = std::clamp(point.y, client.top, std::max(client.top, client.bottom - 1));
+                            const LRESULT position = ::SendMessageW(example_edit, EM_CHARFROMPOS, 0,
+                                MAKELPARAM(point.x, point.y));
+                            ::SendMessageW(example_edit, EM_SETSEL, LOWORD(position), LOWORD(position));
+                        }
                         return 0;
                     }
                     if (hit.kind == HitKind::ExampleLinkedInputs || hit.kind == HitKind::ExampleStepMinus

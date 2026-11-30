@@ -39,6 +39,7 @@ inline constexpr UINT kEditorShellDocumentationCommand = 7203;
 inline constexpr UINT kEditorShellDependenciesCommand = 7204;
 inline constexpr UINT kEditorShellSupportCommand = 7205;
 inline constexpr UINT kEditorShellFilterLibraryCommand = 7206;
+inline constexpr UINT kEditorShellUpdateCommand = 7207;
 inline constexpr UINT kInputHintDelayMs = 500;
 
 struct EditorShellCommands {
@@ -52,6 +53,7 @@ struct EditorShellCommands {
     unsigned dependencies = kEditorShellDependenciesCommand;
     unsigned support = kEditorShellSupportCommand;
     unsigned filter_library = kEditorShellFilterLibraryCommand;
+    unsigned update = kEditorShellUpdateCommand;
 };
 
 struct EditorShellTheme {
@@ -130,6 +132,7 @@ public:
     void show_input_hint(const RECT& screen_anchor, std::string_view markdown,
                          const SchemaCatalog& catalog, bool align_start = true);
     void show_output_tag_hint(const RECT& screen_anchor, std::string_view text);
+    void show_node_control_hint(const RECT& screen_anchor, std::string_view text);
     void show_path_field_hint(const RECT& screen_anchor, std::string_view text);
     void show_viewer_control_hint(const RECT& screen_anchor, std::string_view text, bool secondary);
     void hide_viewer_control_hint(bool secondary) noexcept;
@@ -149,6 +152,11 @@ public:
                     std::string_view status, bool stopping = false, unsigned stop_spinner_step = 0u);
     void set_dependency_updates(size_t count);
     size_t dependency_updates() const noexcept;
+    // The title of the known update release, or empty: shows the update button after the version tag.
+    void set_update_release(std::string_view title);
+    // The Updates Available popover's body in the owner's client pixels while it shows; the owner's frame draws
+    // its shadow there.
+    preview::PaneRect updates_popover_bounds() const;
     void set_usage_source(uint16_t backend_port, bool enabled = true);
     bool translate_message(const MSG& message);
     bool focus_from_graph(bool backwards);

@@ -278,6 +278,10 @@ public:
     }
 
     bool presented() const noexcept { return presented_; }
+    // The queue's " (i/n)" after the title of a message alert; the copied text keeps the bare title.
+    void set_title_counter(std::wstring_view counter) {
+        counter_caption_ = counter.empty() ? std::wstring{} : title() + std::wstring(counter);
+    }
 
     static ChakraAlertModal* from_window(HWND alert) noexcept {
         return alert ? reinterpret_cast<ChakraAlertModal*>(::GetWindowLongPtrW(alert, GWLP_USERDATA)) : nullptr;
@@ -418,6 +422,7 @@ private:
     }
     const wchar_t* display_title() const noexcept {
         if (is_paged_alert()) return page_caption_.c_str();
+        if (!counter_caption_.empty()) return counter_caption_.c_str();
         if (!message_alert() && !unsaved_caption_.empty()) return unsaved_caption_.c_str();
         return title();
     }
@@ -1502,6 +1507,7 @@ private:
     const std::function<ChakraAlertProgress()> query_progress_;
     std::size_t page_index_ = 0;
     std::wstring page_caption_;
+    std::wstring counter_caption_;
     ChakraAlertProgress progress_{};
     std::wstring unsaved_caption_;
     StockIconPainter icon_painter_;
@@ -1669,9 +1675,10 @@ bool prompt_error_chakra_alert(
     HWND owner, HINSTANCE hinstance, const ThemePalette& theme, float editor_zoom,
     const ChakraAlertWindowChanged& window_changed,
     std::wstring_view message, std::wstring_view trace, std::wstring_view trace_label,
-    std::wstring_view ok_label, std::wstring_view copy_label
+    std::wstring_view ok_label, std::wstring_view copy_label, std::wstring_view title_counter
 ) {
     ChakraAlertModal modal(owner, hinstance, theme, editor_zoom, message, trace, {}, trace_label, ok_label, copy_label);
+    modal.set_title_counter(title_counter);
     (void)modal.run(window_changed);
     return modal.presented();
 }

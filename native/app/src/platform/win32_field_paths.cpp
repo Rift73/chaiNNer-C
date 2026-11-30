@@ -860,6 +860,7 @@ public:
             }
         }
         app.pending_canvas_drop_warning_document_ = app.controller_.store().document_id();
+        app.pending_canvas_drop_warning_arrival_ = app.next_editor_alert_arrival_++;
         // The outer editor loop presents alerts after Explorer's Drop callback returns.
         ::PostMessageW(app.hwnd_, WM_NULL, 0, 0);
         return false;

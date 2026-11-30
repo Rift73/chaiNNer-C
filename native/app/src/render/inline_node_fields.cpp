@@ -355,10 +355,7 @@ void append_inline_number_field(
     const preview::PaneRect input_box = has_addon
         ? preview::PaneRect{unit.x1, field.y0, field.x1, field.y1}
         : field;
-    const float padding_start = (slider ? 4.0f : (has_addon ? 8.0f : 12.0f)) * zoom;
-    const float padding_end = (slider ? 16.0f : 24.0f) * zoom;
-    const preview::PaneRect text{input_box.x0 + padding_start + stroke, field.y0,
-        field.x1 - padding_end - stroke, field.y1};
+    const preview::PaneRect text = inline_input_text_bounds(field, input, zoom, stroke);
 
     const float field_opacity = (editable ? 1.0f : 0.4f) * card_alpha;
     const auto border = chakra_field_border(theme);
@@ -681,6 +678,75 @@ preview::PaneRect inline_input_edit_bounds(
     return edit;
 }
 
+preview::PaneRect inline_input_text_bounds(
+    const preview::PaneRect& field, const InputSchema& input, float zoom, float stroke
+) noexcept {
+    const auto kind = classify_input_kind(input.kind);
+    if (kind == InputEditorKind::Number || kind == InputEditorKind::Slider) {
+        // Stock AdvancedNumberInput: pl 12px (8px beside a unit addon, 4px when small), pr past the stepper.
+        const bool slider = kind == InputEditorKind::Slider;
+        const float box_x0 = slider ? field.x0 : inline_input_edit_bounds(field, input, zoom).x0;
+        const float padding_start = (slider ? 4.0f : (box_x0 > field.x0 ? 8.0f : 12.0f)) * zoom;
+        const float padding_end = (slider ? 16.0f : 24.0f) * zoom;
+        return {box_x0 + padding_start + stroke, field.y0 + stroke, field.x1 - padding_end - stroke, field.y1 - stroke};
+    }
+    if (kind == InputEditorKind::File || kind == InputEditorKind::Directory) {
+        // The path field's text starts past its 32px icon slot (append_inline_path_field).
+        return {field.x0 + 32.0f * zoom + stroke, field.y0 + stroke, field.x1 - 12.0f * zoom - stroke, field.y1 - stroke};
+    }
+    // Chakra sm Input (px 12px) and the node Textarea (px 12px, py 4px), inside the 1px border.
+    const float padx = 12.0f * zoom + stroke;
+    const float pady = (input.multiline ? 4.0f * zoom : 0.0f) + stroke;
+    return {field.x0 + padx, field.y0 + pady, field.x1 - padx, field.y1 - pady};
+}
+
+preview::PaneRect frame_seek_number_text_bounds(const preview::PaneRect& number, float zoom) noexcept {
+    // 5px past the small number box's 1px border, clear of the stepper column.
+    const auto inner = small_number_edit_bounds(number, zoom);
+    return {inner.x0 + 5.0f * zoom, number.y0 + zoom, inner.x1 - zoom, number.y1 - zoom};
+}
+
+preview::PaneRect inline_editor_line_bounds(const preview::PaneRect& text, float font_px, const FontAtlas& font) noexcept {
+    // One line centred like the resting text, so typed text and placeholder keep its origin.
+    const float line = font.base_px > 0.0f && font.line_height > 0.0f
+        ? font.line_height * font_px / font.base_px : font_px * 1.375f;
+    const float top = std::max(text.y0, text.center_y() - line * 0.5f);
+    const float bottom = std::min(text.y1, top + line);
+    return {std::round(text.x0), std::round(top), std::round(text.x1), std::round(bottom)};
+}
+
+preview::PaneRect inline_field_editor_bounds(const preview::PaneRect& field, const InputSchema& input,
+    float zoom, float stroke, const FontAtlas& font) noexcept {
+    const auto text = inline_input_text_bounds(field, input, zoom, stroke);
+    if (classify_input_kind(input.kind) == InputEditorKind::Text && input.multiline) {
+        return {std::round(text.x0), std::round(text.y0), std::round(text.x1), std::round(text.y1)};
+    }
+    const float px = (classify_input_kind(input.kind) == InputEditorKind::Slider ? 12.0f : 14.0f) * zoom;
+    return inline_editor_line_bounds(text, px, font);
+}
+
+void append_input_focus_ring(FrameScene& scene, const preview::PaneRect& box, float zoom, float stroke,
+    float radius, const RgbaColor& accent, bool square_left) {
+    // Chakra's focused outline field: focusBorderColor on the border plus a 1px box shadow outside it.
+    const auto shape = square_left ? InputRectShape::RightRounded : InputRectShape::Rounded;
+    scene.canvas_rects.push_back({
+        {box.x0 - zoom, box.y0 - zoom, box.x1 + zoom, box.y1 + zoom},
+        {accent.r, accent.g, accent.b, 0.0f},
+        {accent.r, accent.g, accent.b, accent.a},
+        {radius + zoom, stroke + zoom, 1.0f, static_cast<float>(shape)},
+    });
+}
+
+void append_inline_input_focus(FrameScene& scene, const preview::PaneRect& field, const InputSchema& input,
+    float zoom, float stroke, const RgbaColor& accent) {
+    const auto kind = classify_input_kind(input.kind);
+    const bool small_radius = kind == InputEditorKind::Slider || (kind == InputEditorKind::Text && input.multiline);
+    const float radius = (small_radius ? 6.0f : 8.0f) * zoom;
+    preview::PaneRect box = field;
+    if (kind == InputEditorKind::Number) box.x0 = inline_input_edit_bounds(field, input, zoom).x0;
+    append_input_focus_ring(scene, box, zoom, stroke, radius, accent, box.x0 > field.x0);
+}
+
 std::string_view inline_text_placeholder(const InputSchema& input) noexcept {
     return input.has_placeholder || !input.placeholder.empty() ? input.placeholder : input.label;
 }
@@ -710,9 +776,7 @@ void append_inline_text_field(
     // Only enqueue the bounded display prefix. The menu and input data retain the entire value.
     value = value.substr(0, utf8_snap_to_boundary(value, kInlineTextDisplayBytes));
     const auto fg = inline_text_ink(theme.is_light, placeholder);
-    const float padx = 12.0f * zoom + stroke;
-    const float pady = (input.multiline ? 4.0f * zoom : 0.0f) + stroke;
-    const preview::PaneRect clip{field.x0 + padx, field.y0 + pady, field.x1 - padx, field.y1 - pady};
+    const preview::PaneRect clip = inline_input_text_bounds(field, input, zoom, stroke);
     if (!clip.valid()) return;
 
     const float font_px = 14.0f * zoom;

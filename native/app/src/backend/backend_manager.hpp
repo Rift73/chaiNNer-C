@@ -147,6 +147,8 @@ public:
     // Drains only the validated seek metadata received for the current document.
     std::unordered_map<std::string, SeekVideoUpdate> take_seek_videos(uint64_t document_revision);
     std::unordered_map<std::string, RuntimeOutputUpdate> take_runtime_output_types();
+    // Drains the backend's run warnings in their order of arrival, each once.
+    std::vector<std::string> take_warnings();
     void request_pause();
     void request_resume();
     // Idempotently initiates stopping an active Running/Paused execution (returns true iff
@@ -169,7 +171,9 @@ public:
     // All HTTP/SSE work runs off the UI thread on dep_thread_ (owned/joined by control_thread_).
     // Package writes enforce owned-session identity AND strict experimental interpreter containment.
     void request_refresh_dependencies(bool include_packages_and_python = true);
-    void request_refresh_features();
+    // A quiet read (the editor's background re-read) shows no refreshing state and changes nothing when the
+    // answer equals the stored states; the Dependency Manager's Refresh is not quiet.
+    void request_refresh_features(bool quiet = false);
     bool request_install_packages(
         uint64_t expected_session_id,
         std::vector<std::string> package_ids,
@@ -258,6 +262,7 @@ private:
 
         // Dependency Manager task payload
         bool dep_include_packages = true;
+        bool dep_quiet = false;
         uint64_t dep_expected_session_id = 0;
         uint64_t dep_mutation_gen = 0;
         DependencyMutationKind dep_mutation_kind = DependencyMutationKind::None;
@@ -290,7 +295,7 @@ private:
     void queue_preview_release(PreviewSessionLease lease);
     void handle_release_preview(const PreviewSessionLease& lease);
     void handle_refresh_dependencies(bool include_packages_and_python);
-    void handle_refresh_features();
+    void handle_refresh_features(bool quiet);
     void handle_change_packages(const ControlTask& task);
     void handle_filter_job(const ControlTask& task);
     void handle_filter_cancel(const ControlTask& task);
@@ -409,6 +414,7 @@ private:
     uint64_t seek_update_document_revision_ = 0;
     std::unordered_map<std::string, SeekVideoUpdate> seek_updates_;
     std::unordered_map<std::string, RuntimeOutputUpdate> runtime_output_updates_;
+    std::vector<std::string> warnings_;
     std::optional<PreviewSessionLease> sealed_preview_session_;
     bool backend_supports_broadcast_tokens_ = false;
     bool backend_supports_lifecycle_tokens_ = false;

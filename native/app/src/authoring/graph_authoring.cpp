@@ -6193,10 +6193,11 @@ void reconcile_dependent_dropdowns(
                     && test_condition(group.condition) != InputConditionState::Active;
             })) continue;
 
+            // condition.ts fails a type condition only on disjoint types, and the run request's repair counts an
+            // undecided option as available: the chain takes the same first option the run would.
             for (const auto& option : input.options) {
                 const auto state = option.condition ? test_condition(*option.condition) : InputConditionState::Active;
-                if (state == InputConditionState::RuntimeUnknown) break;
-                if (state == InputConditionState::Active) {
+                if (state != InputConditionState::Inactive) {
                     if (option.value != *value) corrections.push_back({node_index, input.id, &option.value});
                     break;
                 }

@@ -875,6 +875,11 @@ preview::PaneRect project_input_group_button(
     const NodeGeometryEntry& node, const NodeInputGroupButton& button, const Viewport& viewport
 ) noexcept;
 
+// The tooltip on an input group's button: SeedGroup.tsx's, or LinkedInputsGroup.tsx's for the link state,
+// with the input names joined as an English list.
+std::string input_group_button_tip(
+    const NodeSchema& schema, const InputGroupControlSchema& group, bool linked, const I18nTranslator& translator);
+
 preview::PaneRect project_optional_input_button(
     const NodeGeometryEntry& node, const NodeOptionalInputButton& button, const Viewport& viewport
 ) noexcept;
@@ -910,6 +915,9 @@ float measure_node_header_text_width(
     std::string_view label, float font_px, const FontAtlas& font, TextWeight weight = TextWeight::Bold,
     TextStyle style = TextStyle::Normal
 );
+// The node header's fill at screen x, for a header spanning left..right on screen.
+RgbaColor node_header_color_at(const SchemaCatalog& catalog, const NodeRecord& node, bool disabled,
+    const ThemePalette& theme, float left, float right, float x);
 NodeHeaderScreenLayout project_node_header_layout(
     const NodeGeometryEntry& node, const Viewport& viewport, float title_width, bool renaming = false,
     float key_info_width = 0.0f

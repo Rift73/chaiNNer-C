@@ -208,9 +208,9 @@ bool accepts_stored_scalar(const InputSchema& input, const JsonValue& value) {
     if (!finite_number && !value.is_string()) return false;
     if (input.kind == "dropdown") return find_dropdown_option(input, value) != nullptr;
     if (input.kind == "number" || input.kind == "slider") return finite_number;
-    if (input.kind == "file" || input.kind == "directory" || input.kind == "text" || input.kind == "color") {
-        return value.is_string();
-    }
+    // ColorInput.tsx resets a colour whose text is not JSON.
+    if (input.kind == "color") return value.is_string() && parse_json(value.as_string()).ok;
+    if (input.kind == "file" || input.kind == "directory" || input.kind == "text") return value.is_string();
     return true;
 }
 

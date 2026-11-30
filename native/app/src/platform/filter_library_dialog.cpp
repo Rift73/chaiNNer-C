@@ -1,8 +1,10 @@
 #include "platform/filter_library_dialog.hpp"
 
+#include "platform/edit_cue.hpp"
 #include "platform/editor_scale.hpp"
 #include "platform/inline_dropdown_popup.hpp"
 #include "platform/modal_paint_buffer.hpp"
+#include "render/inline_node_fields.hpp"
 
 #include <commctrl.h>
 #include <windowsx.h>
@@ -285,6 +287,18 @@ FilterText job_text(FilterJobKind kind) noexcept {
         case FilterJobKind::Cancel: return {"filterLibrary.job.cancel", "Cancelling..."};
     }
     return {"filterLibrary.job.catalog", "Loading the catalog..."};
+}
+
+// Chakra's placeholder colour over a text field, not the system grey of a cue banner.
+COLORREF field_placeholder_ink(const ThemePalette& theme) {
+    const auto ink = inline_text_ink(theme.is_light, true);
+    return blend_rgb(to_colorref(filter_control_paint(theme, FilterControlKind::Field, {}).fill), to_colorref(ink), ink.a);
+}
+
+FilterError placeholder_error() {
+    FilterError error;
+    error.message = "Could not show a text field's placeholder.";
+    return error;
 }
 
 } // namespace
@@ -641,12 +655,15 @@ void FilterLibraryDialog::apply_control_texts() {
     if (!modal_hwnd_) return;
     const ScopedFlag guard(suppress_control_events_);
     const std::wstring cue = utf8_to_wide(tr("filterLibrary.search", "Search by name, category or what it does"));
-    ::SendMessageW(search_hwnd_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(cue.c_str()));
+    const COLORREF cue_ink = field_placeholder_ink(theme_);
+    if (!attach_edit_cue(search_hwnd_, cue, cue_ink)) show_error(placeholder_error());
     set_window_text_utf8(view_library_hwnd_, tr("filterLibrary.views.library", "Library"));
     set_window_text_utf8(view_add_file_hwnd_, tr("filterLibrary.views.addFile", "Add file"));
     set_window_text_utf8(view_manage_hwnd_, tr("filterLibrary.views.manage", "Manage"));
     const std::wstring manage_cue = utf8_to_wide(tr("filterLibrary.manage.search", "Search entries by name or function id"));
-    ::SendMessageW(manage_search_hwnd_, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(manage_cue.c_str()));
+    if (!attach_edit_cue(manage_search_hwnd_, manage_cue, cue_ink)) {
+        show_error(placeholder_error());
+    }
     set_window_text_utf8(move_hwnd_, tr("filterLibrary.manage.moveTo", "Move to..."));
     set_window_text_utf8(rename_entry_hwnd_, tr("filterLibrary.manage.renameEntry", "Rename entry"));
     set_window_text_utf8(remove_filter_hwnd_, tr("filterLibrary.manage.removeFilter", "Remove filter"));
@@ -1225,7 +1242,9 @@ void FilterLibraryDialog::build_placement_rows() {
         }
         ::SendMessageW(c.problem, WM_SETFONT, reinterpret_cast<WPARAM>(small_font_), FALSE);
         const std::wstring cue = utf8_to_wide(tr("filterLibrary.place.newNodeName", "Name of the new node"));
-        ::SendMessageW(c.new_name, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(cue.c_str()));
+        if (!attach_edit_cue(c.new_name, cue, field_placeholder_ink(theme_))) {
+            show_error(placeholder_error());
+        }
         if (row.new_node) set_window_text_utf8(c.new_name, row.node);
         set_window_text_utf8(c.label, row.label);
         set_window_text_utf8(c.hide, tr("filterLibrary.place.hide", "Hide"));
@@ -1364,7 +1383,18 @@ RECT FilterLibraryDialog::card_content_rect(const RECT& item) const noexcept {
 FilterLibraryDialog::ListRowTexts FilterLibraryDialog::shelf_row_texts(const FilterShelfRow& row, const RECT& item) const {
     const HFONT font = row.shelf == FilterShelf::Category ? body_font_ : bold_font_;
     const RECT text{item.left + dp(8, dpi_), item.top, item.right - dp(8, dpi_), item.bottom};
-    return {shelf_label(row), font, text, std::to_string(row.count), font, text};
+    auto count = std::to_string(row.count);
+    // The name ends, with its ellipsis, a gap before the count.
+    SIZE count_size{};
+    if (const HDC dc = ::GetDC(nullptr)) {
+        const HGDIOBJ old = ::SelectObject(dc, font);
+        const auto wide = utf8_to_wide(count);
+        ::GetTextExtentPoint32W(dc, wide.c_str(), static_cast<int>(wide.size()), &count_size);
+        ::SelectObject(dc, old);
+        ::ReleaseDC(nullptr, dc);
+    }
+    const RECT name{text.left, text.top, std::max(text.left, text.right - count_size.cx - dp(8, dpi_)), text.bottom};
+    return {shelf_label(row), font, name, std::move(count), font, text};
 }
 
 FilterLibraryDialog::ListRowTexts FilterLibraryDialog::manage_node_texts(const FilterManageNode& node,

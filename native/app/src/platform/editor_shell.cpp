@@ -52,6 +52,7 @@ constexpr COLORREF kStop = RGB(254, 178, 178);
 constexpr wchar_t kHeaderClass[] = L"ChaiNNerCEditorHeader";
 constexpr wchar_t kSelectorClass[] = L"ChaiNNerCNodeSelector";
 constexpr wchar_t kSelectorDragImageClass[] = L"ChaiNNerCSelectorDragImage";
+constexpr wchar_t kUpdatesPopoverClass[] = L"ChaiNNerCUpdatesPopover";
 constexpr UINT kSearchId = 7201;
 constexpr UINT kUsageReady = WM_APP + 1;
 constexpr UINT_PTR kNodeHoverTipTimer = 12;
@@ -61,6 +62,10 @@ constexpr UINT_PTR kNodesWheelTimer = 15;
 constexpr UINT_PTR kHeaderFocusTimer = 16;
 constexpr UINT_PTR kSidebarFocusTimer = 17;
 constexpr UINT_PTR kSidebarDisclosureTimer = 18;
+constexpr UINT_PTR kUpdatesPopoverDelayTimer = 19;
+constexpr UINT_PTR kUpdatesPopoverCloseTimer = 20;
+constexpr UINT kUpdatesPopoverDelayMs = 1000;
+constexpr UINT kUpdatesPopoverOpenMs = 10000;
 constexpr UINT kNodeHoverTipDelayMs = 500;
 constexpr UINT kNodeClickHintDelayMs = 500;
 constexpr ULONGLONG kSelectorWidthDurationMs = 250;
@@ -563,6 +568,12 @@ struct EditorShell::Impl {
         std::wstring support_kofi_tooltip = L"Support chaiNNer on Ko-fi";
         std::wstring support_kofi_aria = L"Support chaiNNer";
         std::wstring settings = L"Settings";
+        std::string update_available_fmt = "Update available ({{version}})";
+        std::wstring update_available_aria = L"Update available";
+        std::wstring updates_available_title = L"Updates Available";
+        std::wstring cancel = L"Cancel";
+        std::wstring close = L"Close";
+        std::wstring open_dependency_manager = L"Open Dependency Manager";
 
         bool operator==(const ShellStrings&) const = default;
     };
@@ -571,7 +582,10 @@ struct EditorShell::Impl {
 
     enum class HeaderTipSource : uint8_t { None, Hover, Focus };
     enum class HeaderFocusSource : uint8_t { Keyboard, Pointer, Automation, Layout };
-    static constexpr int kHeaderButtonCount = 8;
+    static constexpr int kHeaderButtonCount = 9;
+    // The update button follows the version tag; it is first in the tab order.
+    static constexpr int kHeaderUpdateButton = 8;
+    static constexpr std::array<int, kHeaderButtonCount> kHeaderTabOrder{8, 0, 1, 2, 3, 4, 5, 6, 7};
 
     HWND owner = nullptr;
     HWND header_window = nullptr;
@@ -593,6 +607,8 @@ struct EditorShell::Impl {
     HFONT badge_font = nullptr;
     HFONT brand_font = nullptr;
     HFONT version_font = nullptr;
+    HFONT popover_title_font = nullptr;
+    HFONT popover_button_font = nullptr;
     int brand_title_advance = 0;
     int brand_version_advance = 0;
     HFONT menu_font = nullptr;
@@ -605,6 +621,7 @@ struct EditorShell::Impl {
     MSAAMENUINFO menu_separator{};
     PaintBuffer header_buffer;
     PaintBuffer nodes_buffer;
+    PaintBuffer popover_buffer;
     PaintBuffer sidebar_panel_buffer;
     PaintBuffer sidebar_plate_buffer;
     StockIconPainter icon_painter;
@@ -617,6 +634,9 @@ struct EditorShell::Impl {
     uint16_t sampler_port = 0;
     std::vector<SystemUsageReading> readings;
     size_t dependency_updates = 0;
+    std::string update_release_title;
+    HWND updates_popover = nullptr;
+    bool updates_popover_shown = false;
     EditorShellCommands commands{};
     AddNode add_node;
     FavoritesChanged favorites_changed;
@@ -987,6 +1007,8 @@ struct EditorShell::Impl {
         if (badge_font) ::DeleteObject(badge_font);
         if (brand_font) ::DeleteObject(brand_font);
         if (version_font) ::DeleteObject(version_font);
+        if (popover_title_font) ::DeleteObject(popover_title_font);
+        if (popover_button_font) ::DeleteObject(popover_button_font);
         const auto shell_font = [&](float size, int weight, DWORD quality = CLEARTYPE_QUALITY) {
             return make_font(dip(size), weight, has_open_sans, quality);
         };
@@ -999,6 +1021,8 @@ struct EditorShell::Impl {
         badge_font = shell_font(10, FW_BOLD);
         brand_font = shell_font(20, FW_BOLD);
         version_font = shell_font(kSmallFontSize, FW_MEDIUM);
+        popover_title_font = shell_font(kBodyFontSize, FW_SEMIBOLD);
+        popover_button_font = shell_font(kSmallFontSize, FW_SEMIBOLD);
         if (const HDC dc = ::GetDC(header_window)) {
             brand_title_advance = text_advance(dc, kBrandTitle, brand_font);
             brand_version_advance = text_advance(dc, kAppVersionLabel, version_font);
@@ -1072,7 +1096,8 @@ struct EditorShell::Impl {
 
     bool create(HWND host, HINSTANCE instance) {
         if (!register_surface(instance, kHeaderClass, header_proc)
-            || !register_surface(instance, kSelectorClass, nodes_proc)) return false;
+            || !register_surface(instance, kSelectorClass, nodes_proc)
+            || !register_surface(instance, kUpdatesPopoverClass, updates_popover_proc)) return false;
         owner = host;
         constexpr DWORD style = WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
         header_window = ::CreateWindowExW(0, kHeaderClass, L"Execution", style | WS_TABSTOP,
@@ -1085,7 +1110,9 @@ struct EditorShell::Impl {
                 0, 0, 0, 0, nodes_window,
                 reinterpret_cast<HMENU>(static_cast<UINT_PTR>(kSearchId)), instance, nullptr);
         }
-        if (!header_window || !nodes_window || !search) {
+        updates_popover = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kUpdatesPopoverClass, L"",
+            WS_POPUP | WS_CLIPSIBLINGS, 0, 0, 0, 0, host, nullptr, instance, this);
+        if (!header_window || !nodes_window || !search || !updates_popover) {
             destroy();
             return false;
         }
@@ -1110,6 +1137,7 @@ struct EditorShell::Impl {
         discovery.set_scale(scale);
         accessibility::set_native_name(search, strings.search_placeholder.c_str());
         bind_accessibility();
+        bind_popover_accessibility();
         rebuild_rows();
         return true;
     }
@@ -1300,6 +1328,9 @@ struct EditorShell::Impl {
         header_accessibility.close();
         nodes_accessibility.close();
         if (search && ::IsWindow(search)) accessibility::set_native_name(search, nullptr);
+        close_updates_popover();
+        popover_accessibility.close();
+        if (updates_popover && ::IsWindow(updates_popover)) ::DestroyWindow(updates_popover);
         if (header_window && ::IsWindow(header_window)) ::DestroyWindow(header_window);
         if (nodes_window && ::IsWindow(nodes_window)) ::DestroyWindow(nodes_window);
         header_window = nullptr;
@@ -1307,8 +1338,8 @@ struct EditorShell::Impl {
         search = nullptr;
         logo = {};
         logo_painter.reset();
-        for (HFONT* item : {&font, &strong_font, &category_font, &small_font,
-                           &usage_font, &badge_font, &brand_font, &version_font, &menu_font}) {
+        for (HFONT* item : {&font, &strong_font, &category_font, &small_font, &usage_font, &badge_font,
+                           &brand_font, &version_font, &popover_title_font, &popover_button_font, &menu_font}) {
             if (*item) ::DeleteObject(std::exchange(*item, nullptr));
         }
         for (const auto& path : private_font_paths) {
@@ -1451,6 +1482,12 @@ struct EditorShell::Impl {
         out.support_kofi_tooltip = tr_w("support.koFiTooltip", "Support chaiNNer on Ko-fi");
         out.support_kofi_aria = tr_w("support.koFiAria", "Support chaiNNer");
         out.settings = tr_w("common.settings", "Settings");
+        out.update_available_fmt = translator.translate("header.updateAvailable", "Update available ({{version}})");
+        out.update_available_aria = tr_w("header.updateAvailableAria", "Update available");
+        out.updates_available_title = tr_w("dependencyManager.updatesAvailable", "Updates Available");
+        out.cancel = tr_w("common.cancel", "Cancel");
+        out.close = tr_w("common.close", "Close");
+        out.open_dependency_manager = tr_w("dependencyManager.openDependencyManager", "Open Dependency Manager");
         return out;
     }
 
@@ -1515,10 +1552,16 @@ struct EditorShell::Impl {
             || next.updates_available_other_fmt != strings.updates_available_other_fmt
             || next.support_kofi_tooltip != strings.support_kofi_tooltip
             || next.support_kofi_aria != strings.support_kofi_aria
-            || next.settings != strings.settings);
+            || next.settings != strings.settings
+            || next.update_available_fmt != strings.update_available_fmt
+            || next.update_available_aria != strings.update_available_aria);
 
         strings = std::move(next);
         updates_available_help = format_updates_available(dependency_updates);
+        if (updates_popover_visible()) {
+            place_updates_popover();
+            popover_accessibility.structure_changed();
+        }
 
         if (!header_window || !nodes_window) return;
 
@@ -1750,6 +1793,7 @@ struct EditorShell::Impl {
         redraw_nodes();
         if (header_changed) header_accessibility.structure_changed();
         if (layout_changed) nodes_accessibility.structure_changed();
+        if (updates_popover_visible()) place_updates_popover();
     }
 
     struct HeaderLayout {
@@ -1783,9 +1827,9 @@ struct EditorShell::Impl {
         // The stats stack is the first item of the right group, including while
         // it is empty. Every action therefore has one leading stack gap.
         const int action_count = std::min(5, std::max(0, content_w - exec_w - flex_gap) / step);
-        const int first_action = kHeaderButtonCount - action_count;
+        const int first_action = kHeaderUpdateButton - action_count;
         const int right_edge = w - pad - action_count * step;
-        for (int i = first_action; i < kHeaderButtonCount; ++i) {
+        for (int i = first_action; i < kHeaderUpdateButton; ++i) {
             const int left = right_edge + gap + (i - first_action) * step;
             out.buttons[static_cast<size_t>(i)] = rectangle(left, top, side, side);
         }
@@ -1809,6 +1853,10 @@ struct EditorShell::Impl {
                 const int tag_h = dip(24);
                 out.version = rectangle(left_bound + gap, (h - tag_h) / 2, tag_w, tag_h);
                 left_bound = static_cast<int>(out.version.right);
+            }
+            if (!update_release_title.empty() && gap + side <= pad + available_for_brand - left_bound) {
+                out.buttons[kHeaderUpdateButton] = rectangle(left_bound + gap, top, side, side);
+                left_bound = static_cast<int>(out.buttons[kHeaderUpdateButton].right);
             }
             left_bound += flex_gap;
         }
@@ -1844,6 +1892,7 @@ struct EditorShell::Impl {
             case 5: return commands.filter_library;
             case 6: return commands.support;
             case 7: return commands.settings;
+            case kHeaderUpdateButton: return commands.update;
             default: return 0u;
         }
     }
@@ -1907,6 +1956,7 @@ struct EditorShell::Impl {
                 case 5: out_text = strings.filter_library; break;
                 case 6: out_text = strings.support_kofi_tooltip; break;
                 case 7: out_text = strings.settings; break;
+                case kHeaderUpdateButton: out_text = update_available_tip(); break;
                 default: break;
             }
         } else if (key >= 100) {
@@ -2024,10 +2074,11 @@ struct EditorShell::Impl {
 
     bool move_header_focus(int step, HeaderFocusSource source = HeaderFocusSource::Keyboard,
                            bool show_tooltip = true) {
-        int position = header_focus >= 0 ? header_focus : header_tab_anchor;
-        if (position < 0 && step < 0) position = kHeaderButtonCount;
+        const int from = header_focus >= 0 ? header_focus : header_tab_anchor;
+        const int position = from < 0 ? (step < 0 ? kHeaderButtonCount : -1)
+            : static_cast<int>(std::ranges::find(kHeaderTabOrder, from) - kHeaderTabOrder.begin());
         for (int i = position + step; i >= 0 && i < kHeaderButtonCount; i += step) {
-            if (focus_header(i, source, show_tooltip)) return true;
+            if (focus_header(kHeaderTabOrder[static_cast<size_t>(i)], source, show_tooltip)) return true;
         }
         return false;
     }
@@ -2053,13 +2104,13 @@ struct EditorShell::Impl {
             item.focusable = !item.offscreen;
             item.focused = ::GetFocus() == header_window && header_focus < 0;
         } else if (key.kind == HeaderButton && header_exists(key.part)) {
-            constexpr std::array<const wchar_t*, 8> ids{
+            constexpr std::array<const wchar_t*, kHeaderButtonCount> ids{
                 L"Run", L"PauseResume", L"Stop",
                 L"NodeDocumentation", L"ManageDependencies", L"FilterLibrary",
-                L"SupportChainner", L"Settings",
+                L"SupportChainner", L"Settings", L"UpdateAvailable",
             };
-            constexpr std::array<const wchar_t*, 8> keys{
-                L"F5", L"F6", L"F7", L"", L"", L"", L"", L"",
+            constexpr std::array<const wchar_t*, kHeaderButtonCount> keys{
+                L"F5", L"F6", L"F7", L"", L"", L"", L"", L"", L"",
             };
             const size_t idx = static_cast<size_t>(key.part);
             item.type = UIA_ButtonControlTypeId;
@@ -2072,6 +2123,7 @@ struct EditorShell::Impl {
                 case 5: item.name = strings.filter_library; break;
                 case 6: item.name = strings.support_kofi_aria; break;
                 case 7: item.name = strings.settings; break;
+                case kHeaderUpdateButton: item.name = strings.update_available_aria; break;
                 default: break;
             }
             item.automation_id = ids[idx];
@@ -2084,6 +2136,8 @@ struct EditorShell::Impl {
                 item.help = updates_available_help;
             } else if (key.part == 6) {
                 item.help = strings.support_kofi_tooltip;
+            } else if (key.part == kHeaderUpdateButton) {
+                item.help = update_available_tip();
             }
             item.bounds = compute_header_layout().buttons[idx];
             item.patterns = accessibility::Invoke;
@@ -2557,7 +2611,7 @@ struct EditorShell::Impl {
             std::vector<AxKey> items;
             if (key.kind != 0u || overlay_waiting_for_present || !::IsWindowVisible(header_window)) return items;
             const auto layout = compute_header_layout();
-            for (int i = 0; i < kHeaderButtonCount; ++i) {
+            for (const int i : kHeaderTabOrder) {
                 if (!::IsRectEmpty(&layout.buttons[static_cast<size_t>(i)])) {
                     items.push_back({HeaderButton, {}, i});
                 }
@@ -2664,6 +2718,356 @@ struct EditorShell::Impl {
         if (!paint_icon(dc, icon_name, centered_icon(r, dip(16)), color) && !fallback.empty()) {
             label(dc, r, fallback, font, color, DT_CENTER);
         }
+    }
+
+    // The Dependency Manager button's "Updates Available" popover (Chakra Popover, placement bottom): it opens 1 s
+    // after dependency updates first become known, once per session, closes by itself after 10 s, and closes on
+    // a click elsewhere.
+    enum class PopoverPart : int { None = -1, Close, Cancel, Open };
+    struct UpdatesPopoverLayout {
+        int arrow_x = 0;
+        int arrow_h = 0;
+        RECT box{};
+        RECT title{};
+        RECT close{};
+        RECT body{};
+        RECT cancel{};
+        RECT open{};
+        int header_bottom = 0;
+        int footer_top = 0;
+    };
+    UpdatesPopoverLayout popover;
+    PopoverPart popover_hover = PopoverPart::None;
+    PopoverPart popover_press = PopoverPart::None;
+    accessibility::Window popover_accessibility;
+
+    COLORREF updates_popover_bg() const noexcept { return theme.is_light ? RGB(255, 255, 255) : theme.bg_700; }
+    COLORREF updates_popover_border() const noexcept {
+        return theme.is_light ? theme.neutral_200 : paint_over(RGB(255, 255, 255), updates_popover_bg(), 0.3f);
+    }
+
+    void place_updates_popover() {
+        if (!updates_popover) return;
+        const RECT anchor_local = compute_header_layout().buttons[4];
+        if (::IsRectEmpty(&anchor_local) || !::IsWindowVisible(header_window) || overlay_active) {
+            close_updates_popover();
+            return;
+        }
+        RECT anchor = anchor_local;
+        ::MapWindowPoints(header_window, nullptr, reinterpret_cast<LPPOINT>(&anchor), 2);
+        RECT client{};
+        ::GetClientRect(owner, &client);
+        ::MapWindowPoints(owner, nullptr, reinterpret_cast<LPPOINT>(&client), 2);
+        const HDC dc = ::GetDC(updates_popover);
+        if (!dc) {
+            close_updates_popover();
+            return;
+        }
+        const int width = dip(320);
+        const int pad = dip(12);
+        const int border = css_border();
+        const std::wstring body = format_updates_available(dependency_updates);
+        RECT measured{0, 0, width - 2 * pad - 2 * border, 0};
+        const HGDIOBJ old = ::SelectObject(dc, font);
+        ::DrawTextW(dc, body.c_str(), static_cast<int>(body.size()), &measured,
+                    DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
+        ::SelectObject(dc, old);
+        const int open_w = text_advance(dc, strings.open_dependency_manager, popover_button_font) + 2 * pad;
+        const int cancel_w = text_advance(dc, strings.cancel, popover_button_font) + 2 * pad;
+        ::ReleaseDC(updates_popover, dc);
+
+        UpdatesPopoverLayout& p = popover;
+        p.arrow_h = dip(6);
+        const int header_h = dip(40);
+        const int body_h = std::max(dip(24), static_cast<int>(measured.bottom)) + dip(16);
+        const int footer_h = dip(48);
+        const int height = border + header_h + border + body_h + border + footer_h + border;
+        const int center = static_cast<int>(anchor.left + anchor.right) / 2;
+        const int left = std::max(static_cast<int>(client.left) + dip(8),
+                                  std::min(center - width / 2, static_cast<int>(client.right) - dip(8) - width));
+        const int top = static_cast<int>(anchor.bottom) + dip(8) - p.arrow_h;
+        p.arrow_x = center - left;
+        p.box = {0, p.arrow_h, width, p.arrow_h + height};
+        p.header_bottom = p.box.top + border + header_h;
+        p.footer_top = p.box.bottom - border - footer_h;
+        p.title = {p.box.left + border + pad, p.box.top + border, p.box.right - border - dip(40), p.header_bottom};
+        p.close = rectangle(p.box.right - border - dip(8) - dip(24), p.box.top + border + dip(8), dip(24), dip(24));
+        p.body = {p.box.left + border + pad, p.header_bottom + border + dip(8),
+                  p.box.right - border - pad, p.footer_top - border - dip(8)};
+        const int button_top = p.footer_top + dip(8);
+        p.open = rectangle(p.box.right - border - pad - open_w, button_top, open_w, dip(32));
+        p.cancel = rectangle(static_cast<int>(p.open.left) - dip(8) - cancel_w, button_top, cancel_w, dip(32));
+
+        const HRGN shape = ::CreateRoundRectRgn(p.box.left, p.box.top, p.box.right + 1, p.box.bottom + 1,
+                                                dip(12), dip(12));
+        const POINT arrow[] = {{p.arrow_x - p.arrow_h - 1, p.box.top + 1}, {p.arrow_x, 0},
+                               {p.arrow_x + p.arrow_h + 1, p.box.top + 1}};
+        const HRGN tip = ::CreatePolygonRgn(arrow, 3, WINDING);
+        if (shape && tip) ::CombineRgn(shape, shape, tip, RGN_OR);
+        if (tip) ::DeleteObject(tip);
+        if (!shape || !::SetWindowRgn(updates_popover, shape, FALSE)) {
+            if (shape) ::DeleteObject(shape);
+            close_updates_popover();
+            return;
+        }
+        ::SetWindowPos(updates_popover, HWND_TOP, left, top, width, p.box.bottom,
+                       SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        ::InvalidateRect(updates_popover, nullptr, FALSE);
+        // The owner's frame draws the popover shadow around its body.
+        ::InvalidateRect(owner, nullptr, FALSE);
+    }
+
+    preview::PaneRect updates_popover_bounds() const {
+        if (!updates_popover_visible()) return {};
+        RECT box = popover.box;
+        ::MapWindowPoints(updates_popover, owner, reinterpret_cast<LPPOINT>(&box), 2);
+        return {static_cast<float>(box.left), static_cast<float>(box.top),
+                static_cast<float>(box.right), static_cast<float>(box.bottom)};
+    }
+
+    void press_updates_popover(PopoverPart part) {
+        close_updates_popover();
+        if (part == PopoverPart::Open) post_command(commands.dependencies);
+    }
+
+    void bind_popover_accessibility() {
+        accessibility::Callbacks callbacks{};
+        callbacks.describe = [this](const AxKey& key) -> std::optional<AxElement> {
+            if (!updates_popover_visible()) return std::nullopt;
+            AxElement item{};
+            if (key.kind == 0u) {
+                // Chakra's PopoverContent is a dialog named by its header and described by its body.
+                item.type = UIA_PaneControlTypeId;
+                item.name = strings.updates_available_title;
+                item.help = format_updates_available(dependency_updates);
+                item.automation_id = L"DependencyUpdatesPopover";
+                item.bounds = popover.box;
+                item.polite_live = true;
+                return item;
+            }
+            if (key.kind != HeaderButton || key.part < 0 || key.part > static_cast<int>(PopoverPart::Open)) {
+                return std::nullopt;
+            }
+            constexpr std::array<const wchar_t*, 3> ids{L"Close", L"Cancel", L"OpenDependencyManager"};
+            const std::array<const std::wstring*, 3> names{&strings.close, &strings.cancel,
+                                                           &strings.open_dependency_manager};
+            const std::array<const RECT*, 3> rects{&popover.close, &popover.cancel, &popover.open};
+            const size_t idx = static_cast<size_t>(key.part);
+            item.type = UIA_ButtonControlTypeId;
+            item.name = *names[idx];
+            item.automation_id = std::wstring(L"DependencyUpdatesPopover.") + ids[idx];
+            item.bounds = *rects[idx];
+            item.parent = AxKey{};
+            item.patterns = accessibility::Invoke;
+            return item;
+        };
+        callbacks.children = [this](const AxKey& key) {
+            std::vector<AxKey> items;
+            if (key.kind != 0u || !updates_popover_visible()) return items;
+            for (const PopoverPart part : {PopoverPart::Close, PopoverPart::Cancel, PopoverPart::Open}) {
+                items.push_back({HeaderButton, {}, static_cast<int>(part)});
+            }
+            return items;
+        };
+        callbacks.hit = [this](POINT point) -> std::optional<AxKey> {
+            const PopoverPart part = updates_popover_hit(point);
+            if (part == PopoverPart::None) return AxKey{};
+            return AxKey{HeaderButton, {}, static_cast<int>(part)};
+        };
+        callbacks.act = [this](const AxKey& key, const AxAction& action) {
+            if (action.command != AxCommand::Invoke || key.kind != HeaderButton || !updates_popover_visible()) return;
+            if (key.part < 0 || key.part > static_cast<int>(PopoverPart::Open)) return;
+            press_updates_popover(static_cast<PopoverPart>(key.part));
+        };
+        popover_accessibility.bind(updates_popover, std::move(callbacks));
+    }
+
+    void open_updates_popover() {
+        updates_popover_shown = true;
+        if (dependency_updates == 0u || overlay_active || !header_window) return;
+        place_updates_popover();
+        if (updates_popover && ::IsWindowVisible(updates_popover)) {
+            ::SetTimer(header_window, kUpdatesPopoverCloseTimer, kUpdatesPopoverOpenMs, nullptr);
+            popover_accessibility.structure_changed();
+            popover_accessibility.live_region_changed({});
+        }
+    }
+
+    void close_updates_popover() {
+        if (header_window) {
+            ::KillTimer(header_window, kUpdatesPopoverDelayTimer);
+            ::KillTimer(header_window, kUpdatesPopoverCloseTimer);
+        }
+        popover_hover = PopoverPart::None;
+        popover_press = PopoverPart::None;
+        if (!updates_popover || !::IsWindowVisible(updates_popover)) return;
+        if (::GetCapture() == updates_popover) ::ReleaseCapture();
+        ::ShowWindow(updates_popover, SW_HIDE);
+        popover_accessibility.structure_changed();
+        if (owner) ::InvalidateRect(owner, nullptr, FALSE);
+    }
+
+    bool updates_popover_visible() const noexcept { return updates_popover && ::IsWindowVisible(updates_popover); }
+
+    PopoverPart updates_popover_hit(POINT pt) const noexcept {
+        if (::PtInRect(&popover.close, pt)) return PopoverPart::Close;
+        if (::PtInRect(&popover.cancel, pt)) return PopoverPart::Cancel;
+        if (::PtInRect(&popover.open, pt)) return PopoverPart::Open;
+        return PopoverPart::None;
+    }
+
+    void paint_updates_popover(HDC dc, RECT area) {
+        const UpdatesPopoverLayout& p = popover;
+        const COLORREF bg = updates_popover_bg();
+        const COLORREF line = updates_popover_border();
+        const COLORREF ink = body_text(bg);
+        fill(dc, area, bg);
+        rounded(dc, p.box, dip(6), bg, line);
+        const HGDIOBJ brush = ::SelectObject(dc, ::GetStockObject(DC_BRUSH));
+        const HGDIOBJ pen = ::SelectObject(dc, ::GetStockObject(DC_PEN));
+        ::SetDCBrushColor(dc, bg);
+        ::SetDCPenColor(dc, line);
+        const POINT arrow[] = {{p.arrow_x - p.arrow_h, p.box.top}, {p.arrow_x, 0}, {p.arrow_x + p.arrow_h, p.box.top}};
+        ::Polygon(dc, arrow, 3);
+        ::SelectObject(dc, pen);
+        ::SelectObject(dc, brush);
+        const int border = css_border();
+        fill(dc, {p.arrow_x - p.arrow_h + border, p.box.top, p.arrow_x + p.arrow_h, p.box.top + border}, bg);
+        fill(dc, {p.box.left + border, p.header_bottom, p.box.right - border, p.header_bottom + border}, line);
+        fill(dc, {p.box.left + border, p.footer_top - border, p.box.right - border, p.footer_top}, line);
+
+        label(dc, p.title, strings.updates_available_title, popover_title_font, ink);
+        if (popover_hover == PopoverPart::Close || popover_press == PopoverPart::Close) {
+            // blackAlpha / whiteAlpha 100 on hover, 200 while pressed
+            const float alpha = popover_press == PopoverPart::Close ? 0.08f : 0.06f;
+            rounded(dc, p.close, dip(6),
+                paint_over(theme.is_light ? RGB(0, 0, 0) : RGB(255, 255, 255), bg, alpha));
+        }
+        if (!paint_icon(dc, "CloseIcon", centered_icon(p.close, dip(10)), ink)) {
+            label(dc, p.close, L"\u2715", small_font, ink, DT_CENTER);
+        }
+        const std::wstring body = format_updates_available(dependency_updates);
+        RECT body_rect = p.body;
+        const HGDIOBJ old_font = ::SelectObject(dc, font);
+        ::SetTextColor(dc, ink);
+        ::SetBkMode(dc, TRANSPARENT);
+        ::DrawTextW(dc, body.c_str(), static_cast<int>(body.size()), &body_rect, DT_WORDBREAK | DT_NOPREFIX);
+        ::SelectObject(dc, old_font);
+
+        // Chakra's small outline button, then the small solid button in the blue scheme.
+        const bool cancel_active = popover_hover == PopoverPart::Cancel || popover_press == PopoverPart::Cancel;
+        const COLORREF cancel_bg = !cancel_active ? bg
+            : theme.is_light ? (popover_press == PopoverPart::Cancel ? theme.neutral_200 : theme.neutral_100)
+            : paint_over(RGB(255, 255, 255), bg, popover_press == PopoverPart::Cancel ? 0.24f : 0.16f);
+        rounded(dc, p.cancel, dip(6), cancel_bg, line);
+        label(dc, p.cancel, strings.cancel, popover_button_font, ink, DT_CENTER);
+        const bool open_pressed = popover_press == PopoverPart::Open;
+        const bool open_hovered = popover_hover == PopoverPart::Open;
+        const COLORREF open_bg = theme.is_light
+            ? (open_pressed ? RGB(44, 82, 130) : open_hovered ? RGB(43, 108, 176) : RGB(49, 130, 206))
+            : (open_pressed ? RGB(66, 153, 225) : open_hovered ? RGB(99, 179, 237) : RGB(144, 205, 244));
+        rounded(dc, p.open, dip(6), open_bg);
+        label(dc, p.open, strings.open_dependency_manager, popover_button_font,
+              theme.is_light ? RGB(255, 255, 255) : RGB(26, 32, 44), DT_CENTER);
+    }
+
+    static LRESULT CALLBACK updates_popover_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (auto* self = instance_for(hwnd, msg, lp)) return self->handle_updates_popover(hwnd, msg, wp, lp);
+        return ::DefWindowProcW(hwnd, msg, wp, lp);
+    }
+
+    LRESULT handle_updates_popover(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+        if (const auto handled = popover_accessibility.message(msg, wp, lp)) return *handled;
+        switch (msg) {
+            case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+            case WM_ERASEBKGND: return 1;
+            case WM_PAINT: {
+                PAINTSTRUCT ps{};
+                const HDC target = ::BeginPaint(hwnd, &ps);
+                RECT area{};
+                ::GetClientRect(hwnd, &area);
+                if (target && area.right > 0 && area.bottom > 0) {
+                    const HDC dc = popover_buffer.update(target, static_cast<int>(area.right),
+                                                         static_cast<int>(area.bottom));
+                    paint_updates_popover(dc, area);
+                    if (dc != target) {
+                        ::BitBlt(target, ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right - ps.rcPaint.left,
+                                 ps.rcPaint.bottom - ps.rcPaint.top, dc, ps.rcPaint.left, ps.rcPaint.top, SRCCOPY);
+                    }
+                }
+                ::EndPaint(hwnd, &ps);
+                return 0;
+            }
+            case WM_SETCURSOR:
+                if (LOWORD(lp) == HTCLIENT) {
+                    POINT pt{};
+                    if (::GetCursorPos(&pt) && ::ScreenToClient(hwnd, &pt)) {
+                        ::SetCursor(::LoadCursorW(nullptr,
+                            updates_popover_hit(pt) != PopoverPart::None ? IDC_HAND : IDC_ARROW));
+                        return TRUE;
+                    }
+                }
+                break;
+            case WM_MOUSEMOVE: {
+                track_leave(hwnd);
+                const PopoverPart next = updates_popover_hit(mouse(lp));
+                if (std::exchange(popover_hover, next) != next) ::InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            case WM_MOUSELEAVE:
+                if (std::exchange(popover_hover, PopoverPart::None) != PopoverPart::None) {
+                    ::InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
+            case WM_LBUTTONDOWN:
+            case WM_LBUTTONDBLCLK:
+                popover_press = updates_popover_hit(mouse(lp));
+                if (popover_press != PopoverPart::None) ::SetCapture(hwnd);
+                ::InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            case WM_LBUTTONUP: {
+                const PopoverPart pressed = std::exchange(popover_press, PopoverPart::None);
+                if (::GetCapture() == hwnd) ::ReleaseCapture();
+                ::InvalidateRect(hwnd, nullptr, FALSE);
+                if (pressed == PopoverPart::None || updates_popover_hit(mouse(lp)) != pressed) return 0;
+                press_updates_popover(pressed);
+                return 0;
+            }
+            case WM_CAPTURECHANGED:
+                if (popover_press != PopoverPart::None) {
+                    popover_press = PopoverPart::None;
+                    ::InvalidateRect(hwnd, nullptr, FALSE);
+                }
+                return 0;
+            case WM_NCDESTROY:
+                updates_popover = nullptr;
+                break;
+            default: break;
+        }
+        return ::DefWindowProcW(hwnd, msg, wp, lp);
+    }
+
+    // Chakra's ghost IconButton in the green scheme: green.600 / green.200 ink, a green.50 / green.100 hover and
+    // press in light mode, green.200 at 12% / 24% in dark mode.
+    void paint_update_button(HDC dc, const RECT& r) {
+        if (::IsRectEmpty(&r)) return;
+        const COLORREF ink = theme.is_light ? RGB(47, 133, 90) : RGB(154, 230, 180);
+        if (header_press == kHeaderUpdateButton) {
+            rounded(dc, r, dip(6), theme.is_light ? RGB(198, 246, 213) : paint_over(ink, theme.header_bg, 0.24f));
+        } else if (header_hover == kHeaderUpdateButton) {
+            rounded(dc, r, dip(6), theme.is_light ? RGB(240, 255, 244) : paint_over(ink, theme.header_bg, 0.12f));
+        }
+        (void)paint_icon(dc, "DownloadIcon", centered_icon(r, dip(16)), ink);
+    }
+
+    std::wstring update_available_tip() const {
+        std::string text = strings.update_available_fmt;
+        constexpr std::string_view kVersionNeedle = "{{version}}";
+        for (size_t pos = 0; (pos = text.find(kVersionNeedle, pos)) != std::string::npos;) {
+            text.replace(pos, kVersionNeedle.size(), update_release_title);
+            pos += update_release_title.size();
+        }
+        return wide(text);
     }
 
     void paint_dependency_badge(HDC dc, const RECT& button_rect) {
@@ -2829,13 +3233,14 @@ struct EditorShell::Impl {
         constexpr std::array<std::wstring_view, 5> action_fallbacks = {
             L"", L"", L"", L"", L"⚙"
         };
-        for (size_t i = 3; i < layout.buttons.size(); ++i) {
+        for (size_t i = 3; i < static_cast<size_t>(kHeaderUpdateButton); ++i) {
             const RECT& r = layout.buttons[i];
             if (!::IsRectEmpty(&r)) {
                 const int k = static_cast<int>(i);
                 paint_header_action(dc, k, r, action_icons[i - 3], action_fallbacks[i - 3]);
             }
         }
+        paint_update_button(dc, layout.buttons[kHeaderUpdateButton]);
         paint_dependency_badge(dc, layout.buttons[4]);
         for (size_t i = 0; i < layout.usage_ring_count; ++i) {
             const auto& [rect, idx] = layout.usage_rings[i];
@@ -3574,6 +3979,15 @@ struct EditorShell::Impl {
                     on_header_focus_tick();
                     return 0;
                 }
+                if (wp == kUpdatesPopoverDelayTimer) {
+                    ::KillTimer(hwnd, kUpdatesPopoverDelayTimer);
+                    open_updates_popover();
+                    return 0;
+                }
+                if (wp == kUpdatesPopoverCloseTimer) {
+                    close_updates_popover();
+                    return 0;
+                }
                 break;
             case kUsageReady: {
                 const size_t prev_count = readings.size();
@@ -3638,7 +4052,7 @@ struct EditorShell::Impl {
             case WM_SETFOCUS:
                 if (header_tab_anchor < 0 && !header_enabled(header_focus)) {
                     header_focus = -1;
-                    for (int i = 0; i < kHeaderButtonCount; ++i) {
+                    for (const int i : kHeaderTabOrder) {
                         if (header_enabled(i)) {
                             header_focus = i;
                             break;
@@ -4325,6 +4739,25 @@ struct EditorShell::Impl {
     }
 
     bool translate(const MSG& message) {
+        if (updates_popover_visible() && message.hwnd != updates_popover) {
+            switch (message.message) {
+                case WM_LBUTTONDOWN:
+                case WM_RBUTTONDOWN:
+                case WM_MBUTTONDOWN:
+                case WM_NCLBUTTONDOWN:
+                case WM_NCRBUTTONDOWN:
+                case WM_NCMBUTTONDOWN:
+                    close_updates_popover();
+                    break;
+                case WM_KEYDOWN:
+                    if (message.wParam == VK_ESCAPE) {
+                        close_updates_popover();
+                        return true;
+                    }
+                    break;
+                default: break;
+            }
+        }
         if (drag && message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
             cancel_selector_drag();
             return true;
@@ -4600,6 +5033,7 @@ void EditorShell::set_client_enabled(bool enabled) {
 
 void EditorShell::dismiss_popups() {
     if (!active()) return;
+    impl_->close_updates_popover();
     impl_->header_hover_tip_key = -1;
     impl_->header_usage_press = -1;
     impl_->hide_header_tooltip();
@@ -4615,6 +5049,11 @@ void EditorShell::show_input_hint(const RECT& screen_anchor, std::string_view ma
 void EditorShell::show_output_tag_hint(const RECT& screen_anchor, std::string_view text) {
     if (!active() || impl_->overlay_active) return;
     impl_->discovery.show_output_tag_hint(screen_anchor, text);
+}
+
+void EditorShell::show_node_control_hint(const RECT& screen_anchor, std::string_view text) {
+    if (!active() || impl_->overlay_active) return;
+    impl_->discovery.show_node_control_hint(screen_anchor, text);
 }
 
 void EditorShell::show_path_field_hint(const RECT& screen_anchor, std::string_view text) {
@@ -4648,6 +5087,7 @@ void EditorShell::hide_input_hint() noexcept {
     const auto kind = impl_->discovery.active_tooltip_kind();
     if (kind == SelectorDiscovery::TooltipKind::InputHint
         || kind == SelectorDiscovery::TooltipKind::OutputTagHint
+        || kind == SelectorDiscovery::TooltipKind::NodeControlHint
         || kind == SelectorDiscovery::TooltipKind::PathFieldHint) {
         impl_->discovery.hide_tooltip();
     }
@@ -4660,6 +5100,7 @@ void EditorShell::set_overlay_active(bool active, bool wait_for_present) {
     impl_->overlay_waiting_for_present = wait_for_present;
     if (opening) {
         impl_->discovery.hide_inline_preview_hint();
+        impl_->close_updates_popover();
         impl_->reset_header_pointer();
         impl_->dismiss_discovery(false);
         const HWND captured = ::GetCapture();
@@ -4699,6 +5140,11 @@ void EditorShell::set_theme(const EditorShellTheme& theme) {
     if (!active()) return;
     impl_->refresh_search();
     impl_->redraw_header();
+    if (impl_->updates_popover_visible()) ::InvalidateRect(impl_->updates_popover, nullptr, FALSE);
+}
+
+preview::PaneRect EditorShell::updates_popover_bounds() const {
+    return active() ? impl_->updates_popover_bounds() : preview::PaneRect{};
 }
 
 void EditorShell::set_translator(const I18nTranslator& translator) {
@@ -4749,12 +5195,29 @@ void EditorShell::set_dependency_updates(size_t count) {
     if (impl_->dependency_updates == count) return;
     impl_->dependency_updates = count;
     impl_->updates_available_help = impl_->format_updates_available(count);
+    if (count > 0u && !impl_->updates_popover_shown && impl_->header_window) {
+        ::SetTimer(impl_->header_window, kUpdatesPopoverDelayTimer, kUpdatesPopoverDelayMs, nullptr);
+    }
+    if (impl_->updates_popover_visible()) {
+        if (count == 0u) impl_->close_updates_popover();
+        else impl_->place_updates_popover();
+    }
     impl_->redraw_header();
     impl_->header_accessibility.structure_changed();
 }
 
 size_t EditorShell::dependency_updates() const noexcept {
     return impl_->dependency_updates;
+}
+
+void EditorShell::set_update_release(std::string_view title) {
+    if (impl_->update_release_title == title) return;
+    impl_->update_release_title = title;
+    if (impl_->header_tooltip_visible() && impl_->header_active_tip_key == Impl::kHeaderUpdateButton) {
+        impl_->refresh_header_tooltip();
+    }
+    impl_->redraw_header();
+    impl_->header_accessibility.structure_changed();
 }
 
 void EditorShell::set_usage_source(uint16_t backend_port, bool enabled) {

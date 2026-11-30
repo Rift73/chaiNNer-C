@@ -34,11 +34,10 @@ std::string path_to_utf8(const std::filesystem::path& p) {
     return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 }
 
+// run.ts writes every line to the log file too, the progress and "Done." included.
 void report(const CliLog& log, CliLogLevel level, std::string_view message) {
-    if (level != CliLogLevel::Info) {
-        write_app_log(std::string(level == CliLogLevel::Error ? "Command-line run error: " : "Command-line run warning: ")
-            + std::string(message));
-    }
+    write_app_log(std::string(level == CliLogLevel::Error ? "Command-line run error: "
+        : level == CliLogLevel::Warning ? "Command-line run warning: " : "Command-line run: ") + std::string(message));
     log(level, message);
 }
 
@@ -313,7 +312,6 @@ int run_chain_in_cli(const CliRunOptions& options, const CliLog& log) {
     const uint64_t run_revision = manager.active_run_revision();
 
     int printed_nodes = 0;
-    std::string last_warning;
     for (;;) {
         if (interrupted()) return 1;
         const ExecutionSnapshot state = manager.snapshot();
@@ -322,10 +320,7 @@ int run_chain_in_cli(const CliRunOptions& options, const CliLog& log) {
             report(log, CliLogLevel::Info, "Executed " + std::to_string(printed_nodes) + "/"
                 + std::to_string(std::max(state.total_run_nodes, printed_nodes)) + " nodes");
         }
-        if (!state.last_warning.empty() && state.last_warning != last_warning) {
-            last_warning = state.last_warning;
-            report(log, CliLogLevel::Warning, last_warning);
-        }
+        for (const std::string& warning : manager.take_warnings()) report(log, CliLogLevel::Warning, warning);
         if (state.lifecycle != BackendLifecycle::Ready) {
             report(log, CliLogLevel::Error, "The Python backend stopped. ChaiNNer will now exit. "
                 + (state.last_error.empty() ? state.status_text : state.last_error));

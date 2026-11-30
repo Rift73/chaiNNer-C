@@ -890,19 +890,26 @@ def cuda_context_broken() -> bool:
     torch = sys.modules.get("torch")
     if torch is None or not torch.cuda.is_initialized():
         return False
+    try:
+        synchronize_used_devices(torch)
+    except Exception as error:
+        logger.error("The CUDA context of a GPU is broken: %s", error)
+        return True
+    return False
+
+
+def synchronize_used_devices(torch: Any) -> None:
+    """Wait for the work queued on each GPU this process used; a sticky CUDA error
+    raises. Synchronizing a device inside another thread's CUDA graph capture would end
+    that capture: while the capture turn is taken nothing is synchronized, and the turn
+    is never waited for."""
     if not capture_lock.acquire(blocking=False):
-        return False
+        return
     try:
         for device in range(torch.cuda.device_count()):
             # Only devices this process used: synchronizing another would create a context.
-            if torch.cuda.memory_reserved(device) == 0:
-                continue
-            try:
+            if torch.cuda.memory_reserved(device) != 0:
                 torch.cuda.synchronize(device)
-            except Exception as error:
-                logger.error("The CUDA context of GPU %d is broken: %s", device, error)
-                return True
-        return False
     finally:
         capture_lock.release()
 
@@ -1216,6 +1223,11 @@ def return_device_memory(collect: bool = True) -> None:
     if torch is not None and torch.cuda.is_initialized():
         if collect:
             gc.collect()
+        # A closed TensorRT engine's weights go back to the driver only once the device
+        # synchronizes: the Kandinsky BF16 engine (RTX 5090, TensorRT 11.4) kept 7.7 GB
+        # through empty_cache until then. Before empty_cache, which the check of the
+        # devices used reads.
+        synchronize_used_devices(torch)
         torch.cuda.empty_cache()
 
 

@@ -3,6 +3,7 @@
 #include "authoring/input_values.hpp"
 #include "core/path_field_display.hpp"
 #include "render/inline_node_fields.hpp"
+#include "render/note_node.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,8 @@ namespace {
 
 constexpr UINT_PTR kInputHintTimer = 0x7416;
 constexpr UINT_PTR kSecondaryViewerHintTimer = 0x741F;
+// LinkedInputsGroup.tsx opens its tooltip later than the other node controls.
+constexpr UINT kLinkToggleHintDelayMs = 2000;
 
 bool contains(const preview::PaneRect& rect, float x, float y) noexcept {
     return rect.valid() && rect.contains(x, y);
@@ -33,7 +36,7 @@ std::string_view Win32App::preview_control_hint_label(NodeHintKey::Kind kind) co
 
 std::optional<Win32App::NodeHintTarget> Win32App::preview_control_hint(
     const InlineCard& card, NodeHintKey::Kind kind
-) const noexcept {
+) const {
     using Kind = NodeHintKey::Kind;
     preview::PaneRect rect;
     switch (kind) {
@@ -55,7 +58,7 @@ std::optional<Win32App::NodeHintTarget> Win32App::preview_control_hint(
         return std::nullopt;
     }
     return NodeHintTarget{{card.layout.node_index, card.layout.layout_output_id, kind},
-        rect, preview_control_hint_label(kind)};
+        rect, std::string(preview_control_hint_label(kind))};
 }
 
 std::string_view Win32App::viewer_control_hint_label(PreviewDockButton button) const noexcept {
@@ -82,7 +85,7 @@ std::string_view Win32App::visible_viewer_control_hint_label(PreviewDockButton b
     return {};
 }
 
-std::optional<Win32App::NodeHintTarget> Win32App::viewer_control_hint(PreviewDockButton button) const noexcept {
+std::optional<Win32App::NodeHintTarget> Win32App::viewer_control_hint(PreviewDockButton button) const {
     if (!maximized_preview_ || !preview_modal_.visible) return std::nullopt;
     const auto text = viewer_control_hint_label(button);
     if (text.empty()) return std::nullopt;
@@ -102,10 +105,10 @@ std::optional<Win32App::NodeHintTarget> Win32App::viewer_control_hint(PreviewDoc
         std::min(rect.x1, header.x1), std::min(rect.y1, header.y1)};
     if (!rect.valid()) return std::nullopt;
     return NodeHintTarget{{.kind = NodeHintKey::Kind::ViewerControl, .viewer_action = button,
-        .viewer_ticket = maximized_view_ticket_}, maximized_viewer_presented_rect(rect), text};
+        .viewer_ticket = maximized_view_ticket_}, maximized_viewer_presented_rect(rect), std::string(text)};
 }
 
-std::optional<Win32App::NodeHintTarget> Win32App::hit_viewer_input_hint(float x, float y) const noexcept {
+std::optional<Win32App::NodeHintTarget> Win32App::hit_viewer_input_hint(float x, float y) const {
     return viewer_control_hint(maximized_viewer_button_at(x, y));
 }
 
@@ -113,16 +116,38 @@ std::optional<Win32App::NodeHintTarget> Win32App::hit_input_hint(size_t node_ind
     const auto& geometry = synced_scene_geometry();
     const auto& entry = geometry.nodes()[node_index];
     if (entry.is_collapsed || entry.is_breakpoint) return std::nullopt;
-    const auto& node = controller_.store().nodes()[node_index];
+    const auto& store = controller_.store();
+    const auto& node = store.nodes()[node_index];
+    const auto viewport = canvas_screen_viewport();
+    using Kind = NodeHintKey::Kind;
+    // Disabled buttons show no tooltip, as in the Chakra interface.
+    const bool editable = !node.is_locked && store.envelope().can_edit_and_save();
+    if (editable && is_note_schema(node.schema_id)) {
+        const auto layout = project_note_layout(entry, viewport);
+        if (const auto mode = hit_test_note_mode_button(layout, static_cast<float>(viewport.zoom), x, y)) {
+            return NodeHintTarget{{node_index, 0, Kind::NoteMode, static_cast<size_t>(*mode)},
+                *mode == NoteEditorMode::Markdown ? layout.markdown_button : layout.edit_button,
+                note_mode_button_tip(*mode, translator())};
+        }
+    }
     const auto* schema = editor_catalog().find(node.schema_id);
     if (!schema) return std::nullopt;
 
-    const auto viewport = canvas_screen_viewport();
-    using Kind = NodeHintKey::Kind;
+    for (uint32_t i = 0; editable && i < entry.input_group_button_count; ++i) {
+        const auto& button = geometry.input_group_buttons()[entry.input_group_button_begin + i];
+        const auto rect = project_input_group_button(entry, button, viewport);
+        if (!contains(rect, x, y)) continue;
+        if (button.all_connected) return std::nullopt;
+        const auto& group = schema->input_group_controls[button.schema_index];
+        const bool seed = group.kind == InputGroupControlKind::Seed;
+        const auto* link = seed ? nullptr : geometry.linked_input_state(node.id, group.group_id);
+        return NodeHintTarget{{node_index, group.group_id, seed ? Kind::SeedButton : Kind::LinkToggle}, rect,
+            input_group_button_tip(*schema, group, link && link->linked, translator())};
+    }
     if (entry.output_count > 0u) {
         if (const auto hit = hit_test_output_tag(geometry, *schema, node_index, viewport, font_atlas_, x, y)) {
             return NodeHintTarget{{node_index, hit->port_id, Kind::OutputTag, hit->tag_index, true},
-                hit->bounds, hit->hint};
+                hit->bounds, std::string(hit->hint)};
         }
         if (const auto* card = find_inline_card(node_index)) {
             for (const auto kind : {Kind::PreviewBackdrop, Kind::PreviewMaximize, Kind::PreviewSwap}) {
@@ -144,7 +169,7 @@ std::optional<Win32App::NodeHintTarget> Win32App::hit_input_hint(size_t node_ind
                 geometry.card_state(node_index));
             if (!display.full_path.empty()) {
                 return NodeHintTarget{{node_index, input.id, Kind::PathField, 0, port.is_connected},
-                    layout.field, display.full_path};
+                    layout.field, std::string(display.full_path)};
             }
         }
         const auto choice = inline_choice_layout(input);
@@ -205,6 +230,9 @@ void Win32App::show_input_hint(const NodeHintTarget& target, bool secondary) {
         shell_.show_output_tag_hint(anchor, target.text);
     } else if (target.key.kind == NodeHintKey::Kind::PathField) {
         shell_.show_path_field_hint(anchor, target.text);
+    } else if (target.key.kind == NodeHintKey::Kind::SeedButton || target.key.kind == NodeHintKey::Kind::LinkToggle
+               || target.key.kind == NodeHintKey::Kind::NoteMode) {
+        shell_.show_node_control_hint(anchor, target.text);
     } else {
         shell_.show_input_hint(anchor, target.text, editor_catalog());
     }
@@ -429,8 +457,9 @@ void Win32App::set_input_hint(const NodeHintTarget& target, NodeHintSource sourc
     const bool focus_retained = viewer && same && slot->from_focus;
     const bool pointer_retained = viewer && same && slot->under_pointer;
     clear_input_hint_slot(slot, false, true);
-    const auto deadline = ::GetTickCount64() + kInputHintDelayMs;
-    if (::SetTimer(hwnd_, secondary ? kSecondaryViewerHintTimer : kInputHintTimer, kInputHintDelayMs, nullptr)) {
+    const UINT delay = target.key.kind == NodeHintKey::Kind::LinkToggle ? kLinkToggleHintDelayMs : kInputHintDelayMs;
+    const auto deadline = ::GetTickCount64() + delay;
+    if (::SetTimer(hwnd_, secondary ? kSecondaryViewerHintTimer : kInputHintTimer, delay, nullptr)) {
         auto& hint = slot.emplace();
         hint.key = target.key;
         hint.preview_node_id = preview_node_id;

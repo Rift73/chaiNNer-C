@@ -34,6 +34,7 @@ public:
         PathFieldHint,
         ViewerControlHint,
         InlinePreviewHint,
+        NodeControlHint,
     };
 
     enum class MenuAction : uint8_t {
@@ -75,6 +76,8 @@ public:
     void show_input_hint(const RECT& anchor_screen_rect, std::string_view description_markdown,
                          const SchemaCatalog& catalog, bool align_start = true);
     void show_output_tag_hint(const RECT& anchor_screen_rect, std::string_view text);
+    // A node button's tooltip (seed, link toggle, Note mode): centred below the button, above when there is no room.
+    void show_node_control_hint(const RECT& anchor_screen_rect, std::string_view text);
     void show_header_tooltip(const RECT& anchor_screen_rect, std::wstring_view text);
     void show_path_field_hint(const RECT& anchor_screen_rect, std::string_view text);
     void show_viewer_control_hint(const RECT& anchor_screen_rect, std::string_view text, bool secondary);

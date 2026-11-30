@@ -369,6 +369,7 @@ std::optional<Element> Win32App::describe_graph_accessibility(
         if (!toast || !toast->has_accessible_close()) return std::nullopt;
         if (toast->kind == EditorToastKind::ExecutionRunning) item.automation_id = L"RunningGraphWarning";
         else if (toast->kind == EditorToastKind::ExecutionPaused) item.automation_id = L"PausedGraphWarning";
+        else if (toast->kind == EditorToastKind::Warning) item.automation_id = L"BackendWarningToast";
         else item.automation_id = toast->title.empty() ? L"DropErrorToast" : L"EditorErrorToast";
         const preview::PaneRect full{0.0f, 0.0f, static_cast<float>(client_w_), static_cast<float>(client_h_)};
         if (key.kind == ToastStatus) {
@@ -712,8 +713,7 @@ std::optional<Element> Win32App::describe_graph_accessibility(
             item.name = accessible_text(markdown ? translate("note.viewMarkdown", "View Markdown")
                                                 : translate("note.editContent", "Edit Content"));
             // NoteNode.tsx's tooltips
-            item.help = accessible_text(markdown ? translate("note.markdownMode", "Markdown Mode")
-                                                : translate("note.editMode", "Edit Mode"));
+            item.help = accessible_text(note_mode_button_tip(static_cast<NoteEditorMode>(key.part), translator()));
             item.automation_id = markdown ? L"NoteMarkdownMode" : L"NoteTextMode";
             item.enabled = editable;
             item.focusable = editable;
@@ -908,7 +908,7 @@ std::optional<Element> Win32App::describe_graph_accessibility(
             } else {
                 // SeedGroup.tsx: its aria-label, and its tooltip as the help text
                 item.name = accessible_text(translate("groups.seed.randomSeedAria", "Random Seed"));
-                item.help = accessible_text(translate("groups.seed.randomSeed", "Random seed"));
+                item.help = accessible_text(input_group_button_tip(*schema, group, false, translator()));
             }
             item.enabled = editable && !button.all_connected;
             item.focusable = item.enabled;
@@ -1459,7 +1459,18 @@ std::optional<Win32App::NodeHintTarget> Win32App::focused_input_hint() {
         if (!item || !item->enabled || item->offscreen) return std::nullopt;
         return NodeHintTarget{
             {*index, focus->detail, *preview_kind},
-            rect, preview_control_hint_label(*preview_kind)};
+            rect, std::string(preview_control_hint_label(*preview_kind))};
+    }
+    if (focus->kind == InputGroup || focus->kind == NoteMode) {
+        // The focused button gets the tooltip the pointer would get on it.
+        const auto index = controller_.store().find_node_index(focus->id);
+        preview::PaneRect rect;
+        const auto item = index ? describe_graph_accessibility(*focus, &rect) : std::nullopt;
+        if (!item || !item->enabled || item->offscreen) return std::nullopt;
+        auto hit = hit_input_hint(*index, rect.center_x(), rect.center_y());
+        if (!hit || (hit->key.kind != HintKind::SeedButton && hit->key.kind != HintKind::LinkToggle
+            && hit->key.kind != HintKind::NoteMode)) return std::nullopt;
+        return hit;
     }
     if (focus->kind != InputField) return std::nullopt;
     const auto field = InlineNodeEditor::locate(*this, {focus->document, focus->id, focus->part});
@@ -2026,6 +2037,8 @@ void Win32App::perform_graph_accessibility(const Key& key, const Action& action)
 
     const auto index = store.find_node_index(key.id);
     if (!index) return;
+    // Activating a node button closes its tooltip, as a click does.
+    if ((key.kind == NoteMode || key.kind == InputGroup) && command == Command::Invoke) clear_input_hint(true);
     if (key.kind == NoteMode) {
         if (command == Command::Invoke)
             InlineNodeEditor::set_note_mode(*this, store.nodes()[*index], static_cast<NoteEditorMode>(key.part));

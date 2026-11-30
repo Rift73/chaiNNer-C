@@ -107,10 +107,9 @@ bool has_large_image_output(const NodeSchema& schema) noexcept {
     return std::ranges::any_of(schema.outputs, [](const OutputSchema& output) { return output.kind == "large-image"; });
 }
 
+// useRunNode.ts runs a valid automatic node whether it is disabled or skipped: its preview shows either way.
 bool can_automatically_preview_source(const GraphStore& store, const NodeSchema& schema, size_t index) {
-    const auto& node = store.nodes()[index];
-    if (node.is_disabled || node.is_passthrough || !store.envelope().can_run()
-        || !supports_automatic_source_preview(schema)) return false;
+    if (!store.envelope().can_run() || !supports_automatic_source_preview(schema)) return false;
     const auto& topology = store.topology_index();
     return topology.in_offset[index] == topology.in_offset[index + 1];
 }

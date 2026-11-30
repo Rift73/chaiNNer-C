@@ -187,6 +187,7 @@ constexpr UINT_PTR kTimerMaximizedViewerMotion = 0x741C;
 constexpr UINT_PTR kTimerNodeSelection = 0x741D;
 constexpr UINT_PTR kTimerControlMotion = 0x741E;
 constexpr UINT_PTR kTimerUpdateCheck = 0x7434;
+constexpr UINT_PTR kTimerFeatureRefresh = 0x7435;
 constexpr auto kWheelDetentDuration = std::chrono::milliseconds(72);
 constexpr auto kCanvasDoubleClickDuration = std::chrono::milliseconds(250);
 constexpr auto kWheelBurstIdle = std::chrono::milliseconds(150);
@@ -896,7 +897,7 @@ void Win32App::clear_notices() {
     for (auto& f : unrendered_save_failures_) {
         f.presented_target_frame_seq = 0u;
     }
-    const bool had_backend_msg = !cached_exec_snap_.last_error.empty() || !cached_exec_snap_.last_warning.empty();
+    const bool had_backend_msg = !cached_exec_snap_.last_error.empty();
     backend_.clear_error();
     if (had_backend_msg) {
         refresh_backend_state();
@@ -922,14 +923,15 @@ bool Win32App::is_any_modal_open() const noexcept {
 
 void Win32App::queue_editor_error(std::string message, std::string trace) {
     if (message.empty()) message = translator_.translate("execution.unexpectedError", "An unexpected error occurred.");
-    editor_errors_.push_back({controller_.store().document_id(), std::move(message), std::move(trace)});
+    editor_errors_.push_back({controller_.store().document_id(), std::move(message), std::move(trace), false,
+        next_editor_alert_arrival_++});
 }
 
 void Win32App::enqueue_document_warnings(std::vector<DocumentOpenWarning> warnings) {
     if (warnings.empty()) return;
     const uint64_t document_id = controller_.store().document_id();
     if (!document_open_warnings_ || document_open_warnings_->document_id != document_id) {
-        document_open_warnings_ = DocumentWarningQueue{document_id, std::move(warnings)};
+        document_open_warnings_ = DocumentWarningQueue{document_id, std::move(warnings), next_editor_alert_arrival_++};
     } else {
         for (auto& warning : warnings) document_open_warnings_->warnings.push_back(std::move(warning));
     }
@@ -1072,6 +1074,7 @@ void Win32App::present_editor_alerts() {
     if (pending_canvas_drop_warning_document_ && *pending_canvas_drop_warning_document_ != document_id) {
         pending_canvas_drop_warning_document_.reset();
     }
+    if (!has_pending_alert()) editor_alerts_shown_ = 0;
     if (!has_pending_alert() || !hwnd_ || startup_splash_active_
         || startup_failure_exit_pending_
         || is_any_modal_open()
@@ -1081,7 +1084,15 @@ void Win32App::present_editor_alerts() {
 
     cancel_active_interaction(true, true);
     pane_search_.dismiss();
-    if (document_open_warnings_) {
+    // AlertBoxContext.tsx: the oldest alert first, titled "(i/n)" while more than one is counted.
+    constexpr uint64_t kNone = std::numeric_limits<uint64_t>::max();
+    const uint64_t warnings_at = document_open_warnings_ ? document_open_warnings_->arrival : kNone;
+    const uint64_t error_at = editor_errors_.empty() ? kNone : editor_errors_.front().arrival;
+    const uint64_t drop_at = pending_canvas_drop_warning_document_ ? pending_canvas_drop_warning_arrival_ : kNone;
+    const size_t total = editor_alerts_shown_ + editor_errors_.size() + (document_open_warnings_ ? 1u : 0u)
+        + (pending_canvas_drop_warning_document_ ? 1u : 0u);
+    const size_t current = ++editor_alerts_shown_;
+    if (warnings_at < error_at && warnings_at < drop_at) {
         std::vector<ChakraAlertPage> pages;
         pages.reserve(document_open_warnings_->warnings.size());
         for (const auto& warning : document_open_warnings_->warnings) {
@@ -1106,7 +1117,7 @@ void Win32App::present_editor_alerts() {
             );
         }
         if (!presented && keep_open()) set_notice("Could not open the file warning dialog.", true);
-    } else if (!editor_errors_.empty()) {
+    } else if (error_at < drop_at) {
         EditorErrorAlert alert = std::move(editor_errors_.front());
         editor_errors_.pop_front();
         bool presented;
@@ -1116,7 +1127,8 @@ void Win32App::present_editor_alerts() {
                 editor_alert_window_changed(), utf8_to_wide(alert.message), utf8_to_wide(alert.trace),
                 utf8_to_wide(translator_.translate("alert.stackTrace", "Stack Trace")),
                 utf8_to_wide(translator_.translate("alert.button.ok", "OK")),
-                utf8_to_wide(translator_.translate("alert.button.copyToClipboard", "Copy to Clipboard")));
+                utf8_to_wide(translator_.translate("alert.button.copyToClipboard", "Copy to Clipboard")),
+                total > 1u ? L" (" + std::to_wstring(current) + L"/" + std::to_wstring(total) + L")" : std::wstring{});
         }
         if (!presented) set_notice(std::move(alert.message), true);
     } else {
@@ -1238,8 +1250,8 @@ void Win32App::refresh_io_status() {
 }
 
 void Win32App::sync_run_power_request() {
-    // Running, paused or stopping, as the Electron app's status !== READY.
-    const bool run_active = cached_exec_snap_.exec_status != ExecutionStatus::Ready;
+    // Running, paused or stopping, as the Electron app's status !== READY, which a frame preview never leaves.
+    const bool run_active = cached_exec_snap_.exec_status != ExecutionStatus::Ready && !cached_exec_snap_.frame_preview;
     if (!run_active) {
         release_run_power_request();
         return;
@@ -1249,6 +1261,16 @@ void Win32App::sync_run_power_request() {
     run_power_request_ = begin_system_required_request(utf8_to_wide(translator_.translate("header.run", "Run")));
 }
 
+// BackendContext.tsx re-reads the feature states every minute and on window focus, quietly; the Dependency
+// Manager's Refresh shows its read. A reading of the installed packages or a package change shares the
+// request's worker, so neither is cut short for it.
+void Win32App::refresh_feature_states(bool quiet) {
+    if (cached_exec_snap_.lifecycle != BackendLifecycle::Ready || !cached_exec_snap_.owned_backend
+        || cached_dep_snap_.installed_loading || cached_dep_snap_.features_refreshing
+        || cached_dep_snap_.mutation_in_progress) return;
+    backend_.request_refresh_features(quiet);
+}
+
 void Win32App::release_run_power_request() noexcept {
     end_system_required_request(run_power_request_);
     run_power_request_ = nullptr;
@@ -1256,7 +1278,8 @@ void Win32App::release_run_power_request() noexcept {
 
 void Win32App::sync_taskbar_progress() {
     const ExecutionStatus status = cached_exec_snap_.exec_status;
-    const bool shown = status == ExecutionStatus::Running || status == ExecutionStatus::Paused;
+    const bool shown = (status == ExecutionStatus::Running || status == ExecutionStatus::Paused)
+        && !cached_exec_snap_.frame_preview;
     if (!taskbar_progress_) {
         if (!shown || !hwnd_) return;
         Microsoft::WRL::ComPtr<ITaskbarList3> list;
@@ -1309,6 +1332,7 @@ void Win32App::refresh_backend_state() {
     drain_runtime_output_types();
     sync_automatic_source_previews();
     observe_run_failure();
+    for (std::string& warning : backend_.take_warnings()) show_editor_toast(std::move(warning), EditorToastKind::Warning);
     const auto& store = controller_.store();
     for (const auto& [id, update] : backend_.take_seek_videos(preview_host_.document_revision())) {
         const auto index = store.find_node_index(id);
@@ -7424,11 +7448,7 @@ void Win32App::request_dependency_manager(bool keyboard_focus_visible) {
             refresh_io_status();
         }
     };
-    callbacks.on_refresh_features = [this]() {
-        if (cached_exec_snap_.lifecycle == BackendLifecycle::Ready && cached_exec_snap_.owned_backend) {
-            backend_.request_refresh_features();
-        }
-    };
+    callbacks.on_refresh_features = [this]() { refresh_feature_states(false); };
     callbacks.on_reload_backend = [this]() {
         if (cached_dep_snap_.mutation_in_progress) {
             return;
@@ -8068,7 +8088,8 @@ void Win32App::handle_open_result(FileWorkResult& res) {
         // Pre-existing working document (or blank startup document on failed --open) survives untouched.
         auto message = translator_.translate_format("chain.unableToOpenFile",
             "Unable to open file {{path}}\n\n{{error}}", {{"path", path}, {"error", res.error}});
-        editor_errors_.push_back({controller_.store().document_id(), std::move(message), {}, /*from_file_open=*/true});
+        editor_errors_.push_back({controller_.store().document_id(), std::move(message), {}, /*from_file_open=*/true,
+            next_editor_alert_arrival_++});
         return;
     }
 
@@ -8887,7 +8908,6 @@ void Win32App::service_viewport_export() {
     const auto padded_y = pending.top;
     ExecutionSnapshot export_exec = cached_exec_snap_;
     export_exec.last_error.clear();
-    export_exec.last_warning.clear();
     const auto export_time = std::chrono::steady_clock::now();
 
     const auto backdrop = preview_host_.display_info().backdrop;
@@ -9995,6 +10015,7 @@ void Win32App::drain_update_results() {
                     // the dialog a Help menu check opened already shows the release
                     update_release_ = std::move(result.release);
                     update_prompt_pending_ = !update::is_update_ignored(settings_, *update_release_);
+                    shell_.set_update_release(update::release_title(*update_release_, kAppVersion));
                 }
                 break;
             case UpdateJob::ManualCheck:
@@ -10006,6 +10027,7 @@ void Win32App::drain_update_results() {
                 } else if (result.release) {
                     update_release_ = std::move(result.release);
                     update_prompt_pending_ = true;
+                    shell_.set_update_release(update::release_title(*update_release_, kAppVersion));
                 } else {
                     std::string message = translator_.translate_format("header.upToDate",
                         "You're up to date: chaiNNer-C v{{version}}.", {{"version", kAppVersion}});
@@ -12110,6 +12132,14 @@ void Win32App::on_menu_command(UINT id, bool from_control_click) {
         }
         return;
     }
+    // The header's update button reopens the prompt for the known release.
+    if (id == kEditorShellUpdateCommand) {
+        if (update_release_ && !update_dialog_hwnd_ && !is_any_modal_open()
+            && inline_node_editor_.finish_for_command(*this)) {
+            show_update_dialog();
+        }
+        return;
+    }
 
     if (is_any_modal_open() && !editor_alert_hwnd_) {
         return;
@@ -12604,6 +12634,7 @@ void Win32App::submit_frame_if_changed(bool force) {
         node_footer_input_.append_overlays(*this, scene);
         append_socket_tooltip(scene);
         append_chakra_menu_shadow(scene, pane_search_.bounds(), shell_scale(), resolved_theme_.is_light);
+        append_chakra_menu_shadow(scene, shell_.updates_popover_bounds(), shell_scale(), resolved_theme_.is_light);
     }
 
     RenderFrameSubmission submission;
@@ -13253,6 +13284,7 @@ LRESULT Win32App::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             ::PostMessageW(hwnd, kSourceFileChangedMessage, 0, 0);
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_ACTIVATEAPP:
+            if (wparam) refresh_feature_states(true);
             if (!wparam) {
                 shell_.reset_menu_keyboard();
                 stop_viewport_zoom_motion();
@@ -13518,6 +13550,9 @@ LRESULT Win32App::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
                 inline_node_editor_.checkbox_space_press_.reset();
                 if (!maximized_preview_ && input_hint_ && (input_hint_->key.kind == NodeHintKey::Kind::OutputTag
                     || input_hint_->key.kind == NodeHintKey::Kind::PathField
+                    || input_hint_->key.kind == NodeHintKey::Kind::SeedButton
+                    || input_hint_->key.kind == NodeHintKey::Kind::LinkToggle
+                    || input_hint_->key.kind == NodeHintKey::Kind::NoteMode
                     || input_hint_->key.is_preview_control())) clear_input_hint(true, true);
             }
             on_key_down(wparam, (lparam & (static_cast<LPARAM>(1) << 30)) != 0);
@@ -13580,6 +13615,10 @@ LRESULT Win32App::wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
             }
             return ::DefWindowProcW(hwnd, msg, wparam, lparam);
         case WM_TIMER:
+            if (static_cast<UINT_PTR>(wparam) == kTimerFeatureRefresh) {
+                refresh_feature_states(true);
+                return 0;
+            }
             if (static_cast<UINT_PTR>(wparam) == kTimerUpdateCheck) {
                 ::KillTimer(hwnd_, kTimerUpdateCheck);
                 start_update_job(UpdateJob::AutomaticCheck);
@@ -14222,6 +14261,10 @@ int Win32App::run(HINSTANCE hinstance, int show_cmd, AppStartupOptions opts, Sin
 
     // Capture initial backend state once (subsequent updates arrive strictly via kWmAppBackendEvent).
     refresh_backend_state();
+    if (::SetTimer(hwnd_, kTimerFeatureRefresh, 60'000, nullptr) == 0) {
+        write_app_log("Feature states are read only on focus: no timer (Windows error "
+            + std::to_string(::GetLastError()) + ").");
+    }
 
     // Always initialize with a valid empty current-format graph (zero UI-thread disk I/O and
     // zero lazily-created authoring HWNDs on cold startup).

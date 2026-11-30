@@ -298,7 +298,11 @@ struct PaneSearchPopup::Impl {
             ::GetClientRect(hwnd, &area);
             const bool hide_caret = msg == WM_PAINT && ::GetFocus() == hwnd;
             if (hide_caret) ::HideCaret(hwnd);
-            label(dc, area, self.search_placeholder, self.font, self.theme.fg_300);
+            // Chakra's default placeholder colour (gray.500; whiteAlpha.400 over the field in dark mode).
+            const COLORREF surface = self.theme.node_selector_bg;
+            const auto over = [&](BYTE back) { return static_cast<BYTE>(std::lround(back + (255 - back) * 0.24f)); };
+            label(dc, area, self.search_placeholder, self.font, self.theme.is_light ? self.theme.neutral_500
+                : RGB(over(GetRValue(surface)), over(GetGValue(surface)), over(GetBValue(surface))));
             if (hide_caret) ::ShowCaret(hwnd);
             if (msg == WM_PAINT) ::ReleaseDC(hwnd, dc);
         }

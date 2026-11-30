@@ -26,6 +26,8 @@ constexpr RgbaColor kErrorToastLight{197.0f / 255.0f, 48.0f / 255.0f, 48.0f / 25
 constexpr RgbaColor kErrorToastDark{254.0f / 255.0f, 178.0f / 255.0f, 178.0f / 255.0f};
 constexpr RgbaColor kInfoToastLight{43.0f / 255.0f, 108.0f / 255.0f, 176.0f / 255.0f};
 constexpr RgbaColor kInfoToastDark{144.0f / 255.0f, 205.0f / 255.0f, 244.0f / 255.0f};
+constexpr RgbaColor kSolidWarningToastLight{192.0f / 255.0f, 86.0f / 255.0f, 33.0f / 255.0f};
+constexpr RgbaColor kSolidWarningToastDark{251.0f / 255.0f, 211.0f / 255.0f, 141.0f / 255.0f};
 // Chakra Alert's subtle warning uses orange.100 in light mode and orange.200 at 16% in dark mode.
 constexpr RgbaColor kWarningToastLight{254.0f / 255.0f, 235.0f / 255.0f, 200.0f / 255.0f};
 constexpr RgbaColor kWarningToastDark{251.0f / 255.0f, 211.0f / 255.0f, 141.0f / 255.0f, 0.16f};
@@ -116,6 +118,8 @@ void Win32App::show_editor_error_toast(std::string message, std::string title) {
 }
 
 void Win32App::observe_authored_graph_change() {
+    // Every edit, undo, redo and document replacement ends here: a node that left the chain frees its engines.
+    for (std::string& id : settled_node_ids_.take_departed(controller_.store())) backend_.clear_node_cache(std::move(id));
     if (controller_.has_active_move_gesture()) return;
     const auto& store = controller_.store();
     const auto state = std::pair{store.document_id(), store.current_state_token()};
@@ -142,7 +146,8 @@ void Win32App::show_editor_toast(std::string message, EditorToastKind kind, std:
         || fatal_exit_pending_ || exiting_message_loop_) return;
     const auto now = Clock::now();
     const auto id = next_editor_toast_id_++;
-    editor_toasts_.push_back({id, kind, std::move(message), std::move(title), now, now + kToastDuration, {},
+    const auto deadline = kind == EditorToastKind::Warning ? std::nullopt : std::optional{now + kToastDuration};
+    editor_toasts_.push_back({id, kind, std::move(message), std::move(title), now, deadline, {},
         kind != EditorToastKind::OpenInformation && editor_modal_motion::enabled(), {}, {}});
     editor_toast_stack_changed_ = true;
     schedule_editor_toast_timer(now);
@@ -269,7 +274,8 @@ bool Win32App::update_editor_toast_hover(std::optional<std::pair<float, float>> 
     if (hovered_editor_toast_ != next) {
         const auto now = Clock::now();
         if (hovered_editor_toast_) {
-            if (auto* prior = find_editor_toast(*hovered_editor_toast_); prior && !prior->closing_at) {
+            if (auto* prior = find_editor_toast(*hovered_editor_toast_);
+                prior && !prior->closing_at && prior->kind != EditorToastKind::Warning) {
                 prior->deadline = now + kToastDuration;
             }
         }
@@ -488,7 +494,9 @@ void Win32App::append_editor_toasts(FrameScene& scene) {
         const std::array<float, 4> ink{foreground.r, foreground.g, foreground.b,
                                        opacity * (warning ? foreground.a : 1.0f)};
         const auto background = warning ? (light ? kWarningToastLight : kWarningToastDark)
-            : error ? (light ? kErrorToastLight : kErrorToastDark) : (light ? kInfoToastLight : kInfoToastDark);
+            : error ? (light ? kErrorToastLight : kErrorToastDark)
+            : toast.kind == EditorToastKind::Warning ? (light ? kSolidWarningToastLight : kSolidWarningToastDark)
+            : (light ? kInfoToastLight : kInfoToastDark);
         if (toast.has_accessible_close()) {
             // Approximate Chakra's two blurred shadows with soft rounded rectangles.
             const auto shadow = [&](float offset, float extent, float softness, float alpha) {
@@ -515,7 +523,7 @@ void Win32App::append_editor_toasts(FrameScene& scene) {
         };
         const auto warning_color = light ? kWarningIconLight : kWarningToastDark;
         const auto icon_ink = warning ? std::array{warning_color.r, warning_color.g, warning_color.b, opacity} : ink;
-        (void)icon(error || warning ? "WarningIcon" : "ImInfo",
+        (void)icon(error || warning || toast.kind == EditorToastKind::Warning ? "WarningIcon" : "ImInfo",
             r.x0 + 16.0f * paint_scale, r.y0 + 14.0f * paint_scale, 20.0f * paint_scale, icon_ink);
         (void)icon("CloseIcon", toast.close.x0 + 7.0f * paint_scale, toast.close.y0 + 7.0f * paint_scale, 10.0f * paint_scale, ink);
         UiTextStyle style{};

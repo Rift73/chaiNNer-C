@@ -70,7 +70,7 @@ bool prompt_error_chakra_alert(
     HWND owner, HINSTANCE hinstance, const ThemePalette& theme, float editor_zoom,
     const ChakraAlertWindowChanged& window_changed,
     std::wstring_view message, std::wstring_view trace, std::wstring_view trace_label,
-    std::wstring_view ok_label, std::wstring_view copy_label
+    std::wstring_view ok_label, std::wstring_view copy_label, std::wstring_view title_counter = {}
 );
 
 struct ChakraAlertPage {

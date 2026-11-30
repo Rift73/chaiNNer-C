@@ -6,6 +6,7 @@
 
 #include "authoring/input_values.hpp"
 #include "core/backend_json.hpp"
+#include "core/i18n.hpp"
 #include "core/migrations.hpp"
 #include "core/path_field_display.hpp"
 #include "core/relative_time.hpp"
@@ -1097,7 +1098,7 @@ std::optional<SliderValueTooltip> append_frame_seek_controls(
         label(invalid && invalid->input_id < 0 && invalid->node_id == node.id
             && invalid->effective.as_number() == static_cast<double>(frame)
             ? invalid->text : std::to_string(frame),
-            {inner.x0 + 5.0f * zoom, inner.y0, inner.x1 - zoom, inner.y1}, kSeekCaptionSize, opacity, false);
+            frame_seek_number_text_bounds(layout.number, zoom), kSeekCaptionSize, opacity, false);
         const float x = (inner.x1 + layout.number.x1) * 0.5f;
         const float half = std::min(3.0f * zoom, layout.number.height() * 0.14f);
         for (const bool up : {true, false}) {
@@ -2091,7 +2092,34 @@ std::optional<EdgeHitResult> hit_test_front_edge(
         std::sqrt(base_dist_sq), false, base_unlink_button};
 }
 
+std::array<float, 3> node_header_accent(const SchemaCatalog& catalog, const NodeRecord& n, const NodeSchema* schema,
+    bool disabled) {
+    float ar = 0.35f, ag = 0.42f, ab = 0.55f;
+    if (const CategoryInfo* cat = schema ? catalog.find_category(schema->category) : nullptr) {
+        ar = cat->r;
+        ag = cat->g;
+        ab = cat->b;
+    } else {
+        catalog.resolve_accent_color(n.schema_id, ar, ag, ab);
+    }
+    if (disabled) {
+        ar *= 0.45f; ag *= 0.45f; ab *= 0.45f;
+    }
+    return {ar, ag, ab};
+}
+
 } // namespace
+
+RgbaColor node_header_color_at(const SchemaCatalog& catalog, const NodeRecord& node, bool disabled,
+    const ThemePalette& theme, float left, float right, float x) {
+    // push_card_header: ui_rect.frag's header gradient from the tinted accent to bg-700, left to right.
+    const Rgb card_body = theme_card_body(theme);
+    const Rgb tint = interpolate_linear_rgb(node_header_accent(catalog, node, catalog.find(node.schema_id), disabled),
+        card_body, 0.9f);
+    const float t = right > left ? std::clamp((x - left) / (right - left), 0.0f, 1.0f) : 0.0f;
+    return {std::lerp(tint[0], card_body[0], t), std::lerp(tint[1], card_body[1], t),
+        std::lerp(tint[2], card_body[2], t), 1.0f};
+}
 
 void append_ui_text(
     std::vector<GlyphInstance>& out_ascii_glyphs,
@@ -4183,6 +4211,26 @@ preview::PaneRect project_input_group_button(
     return project_port_rect(node.box, button.button, viewport);
 }
 
+std::string input_group_button_tip(
+    const NodeSchema& schema, const InputGroupControlSchema& group, bool linked, const I18nTranslator& translator
+) {
+    if (group.kind == InputGroupControlKind::Seed) return translator.translate("groups.seed.randomSeed", "Random seed");
+    std::string names;
+    for (size_t i = 0; i < group.input_indices.size(); ++i) {
+        if (i > 0) {
+            if (i + 1 == group.input_indices.size()) names += i == 1 ? " and " : ", and ";
+            else names += ", ";
+        }
+        names += schema.inputs[group.input_indices[i]].label;
+    }
+    return linked
+        ? translator.translate_format("linkedInputs.currentlyLinked",
+            "The values of {{inputs}} are currently linked to the same value. Click here to undo this link.",
+            {{"inputs", names}})
+        : translator.translate_format("linkedInputs.clickToLink", "Click here to link {{inputs}} to the same value.",
+            {{"inputs", names}});
+}
+
 std::string node_header_name(const NodeRecord& node, const NodeSchema* schema) {
     if (!node.node_name.empty()) return node.node_name;
     if (schema && !schema->name.empty()) return schema->name;
@@ -5309,21 +5357,8 @@ FrameScene build_frame_scene(
 
         const NodeSchema* schema = catalog.find(n.schema_id);
 
-        float ar = 0.35f, ag = 0.42f, ab = 0.55f;
-        if (schema) {
-            if (const CategoryInfo* cat = catalog.find_category(schema->category)) {
-                ar = cat->r;
-                ag = cat->g;
-                ab = cat->b;
-            } else {
-                catalog.resolve_accent_color(n.schema_id, ar, ag, ab);
-            }
-        } else {
-            catalog.resolve_accent_color(n.schema_id, ar, ag, ab);
-        }
-        if (disabled) {
-            ar *= 0.45f; ag *= 0.45f; ab *= 0.45f;
-        }
+        const auto header_accent = node_header_accent(catalog, n, schema, disabled);
+        const float ar = header_accent[0], ag = header_accent[1], ab = header_accent[2];
 
         const float bw = entry.card_border * z;
         const float header_bottom = sy0 + bw + static_cast<float>(box.header_h) * z;
@@ -5598,10 +5633,9 @@ FrameScene build_frame_scene(
             };
             if (group.kind == InputGroupControlKind::Seed) {
                 push_box(scene.canvas_rects, bounds, card_body, opacity, 7.0f * z, to_rgb(theme.input_border), z);
-                const float r = 5.5f * z;
-                draw({x - r, y - r, x + r, y + r}, r, 1.25f * z);
-                push_box(scene.canvas_rects, {x + 3.0f * z, y - 6.0f * z, x + 7.0f * z, y - z},
-                    card_text, opacity, z);
+                // SeedGroup.tsx's HiOutlineRefresh at the md button's 1rem icon size
+                append_stock_icon(scene.canvas_glyphs, font, "HiOutlineRefresh", icon_box(bounds, kChakraRem * z),
+                    {card_text[0], card_text[1], card_text[2], opacity});
             } else {
                 const auto row = project_port_rect(box, button.row, viewport);
                 const float line = z;

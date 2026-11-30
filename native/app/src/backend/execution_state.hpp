@@ -105,7 +105,6 @@ struct ExecutionSnapshot {
 
     std::string status_text = "Backend: Offline";
     std::string last_error;
-    std::string last_warning;
     std::shared_ptr<const ExecutionFailure> run_failure;
     BackendStartupInfo startup;
 

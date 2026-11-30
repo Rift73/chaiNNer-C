@@ -2005,7 +2005,7 @@ static BackendRunPayloadResult build_individual_source_preview_payload(
         return result;
     }
     const auto& topology = store.topology_index();
-    if (node.is_disabled || topology.in_offset[*index] != topology.in_offset[*index + 1]) {
+    if ((!automatic && node.is_disabled) || topology.in_offset[*index] != topology.in_offset[*index + 1]) {
         result.error = "Previewing a video source directly requires an enabled source with no input connections.";
         return result;
     }

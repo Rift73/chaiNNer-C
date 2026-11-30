@@ -33,7 +33,17 @@ public:
                           const std::function<void(double)>& progress, const std::atomic<bool>& cancel) = 0;
 };
 
-// WinHTTP with the system's proxy settings (automatic proxy), or the proxy HTTPS_PROXY names.
+// A proxy as pip reads https_proxy (else all_proxy): host:port without scheme or path, its user and password
+// percent-decoded, and no_proxy's hosts as WinHTTP's bypass list. Throws on a malformed percent escape.
+struct NamedProxy {
+    std::wstring server;
+    std::wstring user;
+    std::wstring password;
+    std::wstring bypass;
+};
+std::optional<NamedProxy> read_named_proxy(std::string_view value, std::string_view no_proxy);
+
+// WinHTTP with the system's proxy settings (automatic proxy), or the proxy https_proxy or all_proxy names.
 std::unique_ptr<HttpSource> make_winhttp_source();
 
 // The JSON GitHub answers at `url`; throws "Failed to fetch <url>: <status> <text>" on a status that

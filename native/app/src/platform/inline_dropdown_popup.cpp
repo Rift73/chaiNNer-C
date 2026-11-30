@@ -1,6 +1,7 @@
 #include "platform/inline_dropdown_popup.hpp"
 
 #include "core/i18n.hpp"
+#include "platform/edit_cue.hpp"
 #include "platform/editor_automation.hpp"
 #include "platform/editor_modal_motion.hpp"
 #include "platform/editor_shell.hpp"
@@ -8,6 +9,7 @@
 #include "platform/simple_select_type_ahead.hpp"
 #include "platform/stock_commands.hpp"
 #include "platform/windows_wheel_delta.hpp"
+#include "render/inline_node_fields.hpp"
 
 #include <commctrl.h>
 #include <windowsx.h>
@@ -1744,8 +1746,12 @@ void create_popup(Popup& popup, HINSTANCE instance, const std::wstring& field_la
             0, 0, 0, 0, window, nullptr, instance, nullptr);
         if (popup.search) {
             ::SendMessageW(popup.search, EM_SETLIMITTEXT, 255, 0);
-            ::SendMessageW(popup.search, EM_SETCUEBANNER, TRUE,
-                reinterpret_cast<LPARAM>(popup.search_placeholder.c_str()));
+            // Chakra's placeholder colour over the menu, not the system grey of a cue banner.
+            const auto ink = inline_text_ink(popup.is_light(), true);
+            if (!attach_edit_cue(popup.search, popup.search_placeholder,
+                    blend(popup.background_color, RGB(ink.r8(), ink.g8(), ink.b8()), ink.a))) {
+                ::DestroyWindow(std::exchange(popup.search, nullptr));
+            }
         }
     }
     popup.list = ::CreateWindowExW(0, L"LISTBOX", field_label.c_str(), WS_CHILD | WS_VISIBLE
