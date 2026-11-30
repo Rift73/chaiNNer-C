@@ -11,3 +11,5 @@
 void *cn_numpy_pool_allocate(size_t size) noexcept;
 /* Frees a block cn_numpy_pool_allocate returned (null is ignored). */
 void cn_numpy_pool_free(void *data) noexcept;
+/* Committed capacity in bytes of a live pooled block at `data`; 0 for untracked, idle, or unconfigured pool. */
+size_t cn_numpy_pool_live_capacity(const void *data) noexcept;

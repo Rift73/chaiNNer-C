@@ -7,7 +7,7 @@ import socket
 import subprocess
 import threading
 import time
-from typing import Any, Coroutine, Iterable
+from typing import Any, Coroutine, Iterable, TypeVar
 
 import aiohttp
 from sanic import HTTPResponse, Request
@@ -21,6 +21,8 @@ def _port_in_use(port: int):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
+
+T = TypeVar("T")
 
 SANIC_LOG_REGEX = re.compile(r"^\s*\[[^\[\]]*\] \[\d*\] \[(\w*)\] (.*)")
 
@@ -47,6 +49,10 @@ class _WorkerProcess:
         self._stderr_thread.start()
 
         atexit.register(self.close)
+
+    @property
+    def pid(self) -> int | None:
+        return None if self._process is None else self._process.pid
 
     def close(self):
         if self._process is None:
@@ -157,6 +163,14 @@ class WorkerServer:
         self._manually_close: set[aiohttp.ClientResponse] = set()
         # The pip runs that change the worker's packages (run_pip_job).
         self._pip_jobs: set[asyncio.Task[object]] = set()
+        # Held by each change of the worker's packages or filters (change_dependencies)
+        # and by each filter library job: one at a time.
+        self.package_lock = asyncio.Lock()
+
+    @property
+    def pid(self) -> int | None:
+        """The worker process's PID, None while none runs."""
+        return None if self._process is None else self._process.pid
 
     def adopt(self, port: int, process: subprocess.Popen[str]) -> None:
         """Takes a worker that run.py started on `port` before this server existed: the
@@ -165,16 +179,16 @@ class WorkerServer:
         self._base_url = f"http://127.0.0.1:{port}"
         self._adopted = process
 
-    async def run_pip_job(self, job: Coroutine[Any, Any, object]) -> None:
-        """Runs a pip install or uninstall as a task of its own. A cancelled caller
-        (the app's request, closed by a reload) neither stops pip mid-install nor
-        lets the worker start under it: start() waits for the job, and the job's
-        outcome is logged once it ends."""
+    async def run_pip_job(self, job: Coroutine[Any, Any, T]) -> T:
+        """Runs a pip install or uninstall as a task of its own and returns its result.
+        A cancelled caller (the app's request, closed by a reload) neither stops pip
+        mid-install nor lets the worker start under it: start() waits for the job, and
+        the job's outcome is logged once it ends."""
         task = asyncio.ensure_future(job)
         self._pip_jobs.add(task)
         task.add_done_callback(self._pip_jobs.discard)
         try:
-            await asyncio.shield(task)
+            return await asyncio.shield(task)
         except asyncio.CancelledError:
             task.add_done_callback(_log_pip_outcome)
             raise
@@ -304,11 +318,17 @@ class WorkerServer:
             headers = resp.headers
             status = resp.status
             body = await resp.read()
+            response_headers = {
+                k: v
+                for k, v in headers.items()
+                if k.lower()
+                not in ("content-type", "content-length", "transfer-encoding")
+            }
             return HTTPResponse(
                 body,
                 status=status,
-                headers=dict(headers),
-                content_type=request.content_type,
+                headers=response_headers,
+                content_type=headers.get("Content-Type") or request.content_type,
             )
 
     async def get_sse(self, request: Request):

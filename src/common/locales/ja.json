@@ -25,6 +25,31 @@
             "unableToProcessNodes": "バックエンドノードを処理できません。"
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "チェーンの実行中に編集しています。変更内容は現在の実行には反映されません。",
+        "modifiedWhilePaused": "チェーンの実行を一時停止している間に編集しています。再開後の実行には変更内容は反映されません。",
+        "noEffectiveNodes": "効果のあるノードがありません。画像やファイルの表示または出力を試してください。",
+        "allNodesDisabled": "すべてのノードが無効です。実行するノードがありません。",
+        "noNodes": "実行するノードがありません。",
+        "invalidNodes": "エディターに無効なノードがあります。実行する前に修正してください。",
+        "previousStillRunning": "前の実行がまだ続いているため、開始できません。",
+        "unexpectedErrorDetail": "予期しないエラーが発生しました：{{error}}",
+        "unexpectedError": "予期しないエラーが発生しました。"
+    },
+    "chain": {
+        "opensOnceLoaded": "{{path}}は、chaiNNerがすべてのノードを読み込んだ後に開きます。",
+        "fileInvalidConnectionsTitle": "ファイルに無効な接続が含まれています",
+        "fileInvalidConnections": "開こうとしているファイルには、ノードに合わない接続が{{count}}個含まれています（ノードにない入力または出力への接続、1つの入力への2本目の接続、またはループ）。ファイルはそれらを除いて読み込まれ、未保存としてマークされます。保存するとファイルからも削除されます。",
+        "fileInvalidNodesTitle": "ファイルに無効なノードが含まれています",
+        "fileInvalidNodes": "開こうとしているファイルには、お使いのシステムで利用できないノードが{{count}}個含まれています：\n\n{{nodes}}\n\n依存関係マネージャーで不足している依存関係がないか確認してください。別のバージョンのchaiNNerのノードは、ここには存在しない場合があります。ファイルはこれらのノードを除いて読み込まれ、未保存としてマークされます。保存するとファイルからも削除されます。",
+        "unableToOpenFile": "ファイル{{path}}を開けません\n\n{{error}}",
+        "unavailableNodesTitle": "チェーンに利用できないノードが含まれています",
+        "unavailableNodes": "チェーンには、お使いのシステムで現在利用できないノードが{{count}}個含まれています：\n\n{{nodes}}\n\n依存関係マネージャーで不足している依存関係がないか確認してください。チェーンからこれらのノードを除き、未保存としてマークしました。保存するとファイルからも削除されます。",
+        "invalidConnectionsTitle": "チェーンに無効な接続が含まれています",
+        "invalidConnections": "チェーンには、ノードに合わなくなった接続が{{count}}個含まれています（ノードにもうない入力または出力への接続）。チェーンからそれらを除き、未保存としてマークしました。保存するとファイルからも削除されます。",
+        "clipboardInvalidNodesTitle": "クリップボードに無効なノードが含まれています",
+        "clipboardInvalidNodes": "コピーしたチェーンには、お使いのシステムで利用できないノードが{{count}}個含まれています：\n\n{{nodes}}\n\n依存関係マネージャーで不足している依存関係がないか確認してください。別のバージョンのchaiNNerのノードは、ここには存在しない場合があります。チェーンはこれらのノードを除いて貼り付けられました。"
+    },
     "header": {
         "alpha": "アルファ",
         "pause": "一時停止",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "GitHubでリリースを表示",
         "downloadFromWebsite": "chaiNNer.appからダウンロード",
         "ignoreUpdate": "アップデートを無視",
-        "viewUpdate": "アップデートを表示"
+        "viewUpdate": "アップデートを表示",
+        "checkForUpdates": "アップデートを確認",
+        "upToDate": "最新の状態です：chaiNNer-C v{{version}}。",
+        "developmentBuildUpdates": "これは開発ビルドです。新しいバージョンのみがアップデートと見なされます。",
+        "couldNotCheckForUpdates": "アップデートを確認できませんでした：{{error}}",
+        "updateAvailableOpenRelease": "アップデートがあります：{{version}}。リリースページを開きますか？",
+        "ignoreRelease": "このリリースについては今後表示しない",
+        "openReleasePage": "リリースページを開く",
+        "updateAvailableInstall": "アップデートがあります：{{version}}。今すぐアップデートすると、ダウンロードとインストールが行われ、chaiNNer-Cが再起動します。設定とインストール済みのパッケージはそのまま残ります。",
+        "updateDownloading": "{{version}}をダウンロード中：{{percentage}} %。その後chaiNNer-Cが終了し、インストールして再起動します。",
+        "updateNow": "今すぐアップデート",
+        "updateFailedTitle": "アップデートがインストールされませんでした",
+        "updateFailed": "アップデートできませんでした：{{error}}",
+        "updateInstalledTitle": "アップデート完了",
+        "updateInstalled": "chaiNNer-Cを{{release}}にアップデートしました。",
+        "updateInstallFailed": "{{release}}へのアップデートをインストールできませんでした：{{message}} zipファイルは{{zip}}に保存されています。",
+        "updateResultUnreadableTitle": "アップデートの結果を読み取れませんでした",
+        "updateResultUnreadable": "前回のアップデートの結果を読み取れませんでした。理由は{{folder}}のログに記載されています。"
     },
     "inputs": {
         "copyInputOverrideId": "入力オーバーライドIDをコピー",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "完全なディレクトリパスをコピー",
             "openInFileExplorer": "ファイルエクスプローラーで開く",
             "selectDirectory": "ディレクトリを選択...",
-            "clickToSelect": "クリックして選択..."
+            "clickToSelect": "クリックして選択...",
+            "onlyOneDirectory": "{{label}}では1つのディレクトリのみ使用できます。",
+            "dropDirectory": "{{label}}にはファイルではなくディレクトリをドロップしてください。"
         },
         "extractValueIntoNode": "値をノードに抽出",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "Hex"
+        },
+        "videoSeek": {
+            "firstFrame": "最初のフレーム (Home)",
+            "frameBack": "前のフレーム (Left)",
+            "frameForward": "次のフレーム (Right)",
+            "in": "開始位置を設定",
+            "lastFrame": "最後のフレーム (End)",
+            "loopRunsAllItems": "「このフレームを実行」はここではオフです：シークバーのないループ元（画像を読み込むなど）もこのビューアーに出力します。",
+            "out": "終了位置を設定",
+            "runThisFrame": "このフレームを実行",
+            "secondBack": "1秒戻る (Shift+Left)",
+            "secondForward": "1秒進む (Shift+Right)",
+            "setIn": "ここからフレーム範囲を開始",
+            "setOut": "ここでフレーム範囲を終了",
+            "tenBack": "10フレーム戻る (Shift+Left)",
+            "tenForward": "10フレーム進む (Shift+Right)",
+            "waitingForVideo": "ノードが動画を読み込むと、シークバーが使えるようになります。",
+            "waitingForVideos": "このノードより前のノードが動画を読み込むと、シークバーが使えるようになります。"
+        },
+        "dropdown": {
+            "search": "検索...",
+            "noMatchingOptions": "一致するオプションがありません。"
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "背景：黒",
+            "backgroundTheme": "背景：テーマカラー",
+            "backgroundWhite": "背景：白",
+            "close": "閉じる (Esc)",
+            "compareA": "分割の左側の画像 (A)",
+            "compareB": "分割の右側の画像 (B)",
+            "fit": "ウィンドウに合わせる（ダブルクリック）",
+            "fullscreen": "全画面表示 (F)",
             "imageNotAvailable": "画像が利用できません。",
-            "imagePreviewFailed": "画像プレビューの読み込みに失敗しました。おそらくサポートされていないファイルタイプです。"
+            "imagePreviewFailed": "画像プレビューの読み込みに失敗しました。おそらくサポートされていないファイルタイプです。",
+            "maximize": "最大化",
+            "realSize": "実寸",
+            "split": "AとBで分割",
+            "swap": "AとBを入れ替え",
+            "zoomOfPreview": "{{percent}} %（プレビュー {{width}} px）"
         },
         "model": {
             "modelNotAvailable": "モデルデータが利用できません。"
@@ -188,8 +267,14 @@
         "checkingPython": "システム環境で有効なPythonを確認中...",
         "downloadingPython": "統合Pythonをダウンロード中...",
         "extractingPython": "ダウンロードしたファイルを展開中...",
+        "waitingForPython": "別のchaiNNer-CがPythonのインストールを完了するのを待っています...",
         "loading": "読み込み中...",
-        "startingBackend": "バックエンドプロセスを開始中..."
+        "startingBackend": "バックエンドプロセスを開始中...",
+        "proxyHint": "ダウンロードにはシステムのプロキシ設定、またはHTTPS_PROXYが設定されている場合はそれが使われます。",
+        "errorLabel": "エラー：",
+        "installFailedTitle": "パッケージをアップデートできませんでした",
+        "installFailed": "{{packages}}をインストールできなかったため、chaiNNerは古いバージョンで動作します。新しいバージョンが必要なモデル（RSRなど）は読み込めません。次回の起動時に再試行します。",
+        "installProxyHint": "インターネット接続が必要です。プロキシはHTTPS_PROXYに設定する必要があります。"
     },
     "typeTags": {
         "optional": "任意"
@@ -213,7 +298,8 @@
         "eta": "ETA：",
         "outdated": "古い",
         "paused": "一時停止中",
-        "finished": "完了"
+        "finished": "完了",
+        "onlyOneFile": "{{label}}では1つのファイルのみ使用できます。"
     },
     "timer": {
         "executionTook": "実行には約{{duration}}かかりました。"
@@ -235,6 +321,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -299,6 +386,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "依存関係のアップデートがあるパッケージが{{count}}個あります。",
+        "failedToInstall": "{{name}}のインストールに失敗しました",
+        "failedToUninstall": "{{name}}のアンインストールに失敗しました"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "VapourSynthプラグイン（.dll）、Pythonスクリプト（.py）、アーカイブ（.zip、.7z、.rar）、またはご自身のフォルダーを1つのパッケージとして追加します。選択するか、このウィンドウにドロップしてください。最初に検査とテスト読み込みが行われ、その後、ライブラリからのインストールと同様に、関数の配置先を選択します。",
+            "pick": "ファイルを選択...",
+            "pickFolder": "フォルダーを追加...",
+            "pickFolderTitle": "フォルダーを1つのパッケージとして追加",
+            "pickTitle": "プラグイン、スクリプト、アーカイブを追加",
+            "refused": "プラグイン（.dll）、スクリプト（.py）、アーカイブ、フォルダーのいずれでもありません：{{files}}",
+            "types": {
+                "all": "プラグイン、スクリプト、アーカイブ",
+                "archive": "アーカイブ",
+                "plugin": "VapourSynthプラグイン",
+                "script": "Pythonスクリプト"
+            }
+        },
+        "backend": {
+            "starting": "バックエンドを起動しています。準備ができるとカタログが読み込まれます。",
+            "waiting": "バックエンドを待っています..."
+        },
+        "card": {
+            "cannotRun": "実行できません",
+            "install": "インストール",
+            "installed": "インストール済み",
+            "modified": "インストール済み（変更あり）",
+            "provided": "同梱",
+            "update": "アップデート",
+            "versions": "{{installed}}インストール済み、{{latest}}利用可能"
+        },
+        "details": {
+            "category": "カテゴリ",
+            "favourite": "お気に入り",
+            "goesTo": "配置先",
+            "goesToLater": "ダウンロード後にノードを選択します。",
+            "goesToSuggested": "{{node}}（推奨。ダウンロード後に選択します）",
+            "loading": "カタログを読み込み中です。",
+            "needs": "必要なもの",
+            "needsNothing": "他には不要",
+            "noCatalog": "カタログを読み込めませんでした。",
+            "none": "一致するフィルターがありません。",
+            "version": "バージョン",
+            "website": "ウェブサイトを開く",
+            "websiteFailed": "{{url}}を開けませんでした（エラー {{code}}）。"
+        },
+        "errors": {
+            "already_provided": "このプラグインはchaiNNer-Cに同梱されています。",
+            "bad_layout": "ノードレイアウトファイルを読み取れません。",
+            "bad_record": "インストール済みフィルターの記録が破損しています。",
+            "bad_reply": "バックエンドの応答を読み取れませんでした。",
+            "busy": "別のフィルターライブラリのジョブが実行中です。終了するまでお待ちください。",
+            "busy_recovery": "未完了のインストールを取り消しています。chaiNNer-Cを再起動すると完了します。",
+            "busy_run": "チェーンが実行中です。停止するか終了するまで待ってから、もう一度お試しください。",
+            "cancelled": "インストールはキャンセルされました。",
+            "download_failed": "ダウンロードに失敗しました。",
+            "extract_failed": "ダウンロードしたファイルを展開できませんでした。",
+            "forbidden": "フィルターライブラリがリクエストを拒否しました：chaiNNer-Cからのリクエストではありません。",
+            "hash_mismatch": "ダウンロードしたファイルがカタログのチェックサムと一致しないため、インストールされませんでした。",
+            "in_use": "ファイルが別のプログラムで使用中です。プレビューを閉じてから、もう一度お試しください。",
+            "load_failed": "VapourSynthがプラグインを読み込めませんでした。",
+            "name_taken": "その名前のノードはすでに存在します。",
+            "notReady": "バックエンドの準備ができていないか、別のジョブが実行中です。",
+            "stale_layout": "その間にノードレイアウトが変更されました。ライブラリを開き直して、もう一度操作してください。",
+            "transport": "バックエンドに接続できませんでした。",
+            "unknown": "バックエンドがエラーを報告しました。",
+            "unsupported": "このパッケージは、このVapourSynthでは実行できません。"
+        },
+        "job": {
+            "cancel": "キャンセル中...",
+            "catalog": "カタログを読み込み中...",
+            "commit": "インストール中。ノードリストを再読み込みします...",
+            "discard": "ダウンロードを破棄中...",
+            "layout": "ノードレイアウトを読み込み中...",
+            "remove": "削除中...",
+            "setLayout": "ノードレイアウトを保存中...",
+            "stage": "ダウンロード、検査、テスト読み込み中...",
+            "update": "アップデートをダウンロード、検査、テスト読み込み中..."
+        },
+        "manage": {
+            "chainUses": "開いているチェーンは{{functions}}を使用しています。保存後にそれらのノードを確認してください。",
+            "confirmDelete": "ノード{{name}}を削除しますか？",
+            "confirmDeleteEntries": "ノード{{name}}を削除しますか？そのエントリ（{{others}}）は、chaiNNer-Cが標準で配置しているノードに戻ります。",
+            "confirmHide": "開いているチェーンは{{name}}を使用しています。非表示にすると、ノードのメソッド一覧に表示されなくなります。",
+            "confirmMove": "開いているチェーンは{{name}}を使用しています。移動すると、そのノードでは使用できなくなります。",
+            "confirmRemove": "フィルターパッケージ{{name}}を削除しますか？",
+            "confirmRemoveOthers": "フィルターパッケージ{{name}}を削除しますか？次のエントリも一緒に削除されます：{{others}}。",
+            "continue": "続行",
+            "create": "作成",
+            "deleteNode": "ノードを削除",
+            "fromPackage": "{{package}}より",
+            "hidden": "非表示",
+            "hide": "非表示",
+            "loading": "ノードレイアウトを読み込み中です。",
+            "moveTo": "移動先...",
+            "newNode": "新規ノード",
+            "newNodeName": "新しいノードの名前：",
+            "removeFilter": "フィルターを削除",
+            "rename": "名前を変更",
+            "renameEntry": "エントリの名前を変更",
+            "renameEntryName": "ノードのメソッド一覧での名前（空欄：既定の名前）：",
+            "renameNode": "ノードの名前を変更",
+            "renameNodeName": "ノードの新しい名前：",
+            "saved": "保存しました。ノードリストを再読み込みしました。",
+            "search": "名前または関数IDでエントリを検索",
+            "searchResults": "一致するエントリ",
+            "show": "表示",
+            "toAnyFunction": "フィルターをAny Functionへ",
+            "yours": "ユーザー作成"
+        },
+        "nodeSearch": {
+            "addFilter": "フィルターを追加...",
+            "available": "インストール可能"
+        },
+        "place": {
+            "done": "インストールしました：{{packages}}。",
+            "hide": "非表示",
+            "install": "インストール",
+            "keepsPlace": "配置済み：ノード、名前、表示設定はそのまま維持されます。",
+            "needsName": "文字または数字を含む名前を入力してください。",
+            "newNode": "新規ノード...",
+            "newNodeName": "新しいノードの名前",
+            "reserved": "この名前の組み込みノードがあります。",
+            "summary": "{{packages}}：{{count}}個の関数が見つかりました",
+            "taken": "この名前の別のノードがあります。",
+            "title": "どこに配置しますか？"
+        },
+        "reasons": {
+            "api3": "古いバージョンのVapourSynth用にビルドされています",
+            "api_too_new": "新しいバージョンのVapourSynth用にビルドされています",
+            "crashed": "読み込み中にクラッシュしました",
+            "no_build": "このシステム用のビルドがありません",
+            "no_plugin": "プラグインが含まれていません",
+            "not_a_plugin": "VapourSynthプラグインではありません",
+            "other": "ここでは実行できません（{{reason}}）",
+            "provided": "chaiNNer-Cに同梱済み",
+            "timeout": "読み込みに時間がかかりすぎました",
+            "unknown": "このVapourSynthでは実行できません"
+        },
+        "remove": {
+            "button": "削除",
+            "confirm": "削除",
+            "done": "削除しました：{{packages}}。",
+            "neededBy": "削除できません",
+            "neededByText": "{{packages}}がこれを必要としています。先にそれらを削除してください。",
+            "question": "{{packages}}を削除しますか？そのノードの関数は失われ、それらを使用しているチェーンでは不足として表示されます。",
+            "unusedDependencies": "これだけが必要としていたものも削除：{{packages}}"
+        },
+        "retry": "再試行",
+        "search": "名前、カテゴリ、機能で検索",
+        "shelves": {
+            "all": "すべて",
+            "favourites": "お気に入り",
+            "installed": "インストール済み",
+            "recent": "最近",
+            "uncategorised": "その他"
+        },
+        "stage": {
+            "error": "要確認",
+            "leftOut": "クリップを返さない関数は除外されます",
+            "missingRequirement": "{{requirement}}が必要ですが、インストールされていません"
+        },
+        "title": "フィルターライブラリ",
+        "views": {
+            "addFile": "ファイルを追加",
+            "library": "ライブラリ",
+            "manage": "管理"
         }
     },
     "note": {
@@ -340,8 +596,10 @@
         "unlock": "ロック解除",
         "lock": "ロック",
         "refreshPreview": "プレビューを更新",
+        "previewClip": "プレビュー",
         "delete": "削除",
-        "openDocumentation": "ドキュメントを開く"
+        "openDocumentation": "ドキュメントを開く",
+        "clear": "クリア"
     },
     "nodesMenu": {
         "copy": "コピー",
@@ -377,7 +635,9 @@
             "typeIs": "<name>{{name}}</name>は {{type}} です。",
             "typeIsNot": "<name>{{name}}</name>は {{type}} ではありません。",
             "typeIsOfType": "<name>{{name}}</name>の型は<type/>です。",
-            "typeIsNotOfType": "<name>{{name}}</name>の型は<type/>ではありません。"
+            "typeIsNotOfType": "<name>{{name}}</name>の型は<type/>ではありません。",
+            "iteratedBy": "<name>{{name}}</name>は<name>{{source}}</name>によって反復されます。",
+            "notIteratedBy": "<name>{{name}}</name>は<name>{{source}}</name>によって反復されません。"
         },
         "nodeDocs": {
             "optional": "任意",
@@ -397,5 +657,60 @@
         "nodesList": {
             "noNodesFound": "ノードが見つかりません"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "予期しないエラー",
+        "unexpectedError": "Pythonバックエンドで予期しないエラーが発生しました。chaiNNerを終了します。エラー：{{error}}",
+        "exitCode": "終了コード {{code}}",
+        "signal": "シグナル {{signal}}",
+        "lastOutput": "最後の出力：",
+        "unableToStart": "バックエンドを起動できません",
+        "stoppedWhileStarting": "chaiNNerの起動中にPythonバックエンドが停止しました（{{status}}）。chaiNNerを終了します。",
+        "fullLog": "完全なログは{{folder}}にあります。"
+    },
+    "menu": {
+        "developmentBuild": "（開発ビルド）",
+        "checkForUpdates": "アップデートを確認...",
+        "file": "ファイル",
+        "new": "新規",
+        "open": "開く...",
+        "openRecent": "最近開いたファイル",
+        "noRecentEntries": "項目なし",
+        "clearRecent": "最近開いたファイルをクリア",
+        "save": "保存",
+        "saveAs": "名前を付けて保存...",
+        "exportForSharing": "共有用にエクスポート",
+        "exportViewportPng": "ビューポートをPNGでエクスポート",
+        "exportViewportClipboard": "ビューポートをクリップボードにエクスポート",
+        "filterLibrary": "フィルターライブラリ...",
+        "exit": "終了",
+        "edit": "編集",
+        "undo": "元に戻す",
+        "redo": "やり直し",
+        "cut": "切り取り",
+        "duplicateWithConnections": "接続ごと複製",
+        "formatChain": "チェーンを整形",
+        "view": "表示",
+        "reload": "再読み込み",
+        "forceReload": "強制再読み込み",
+        "actualSize": "実際のサイズ",
+        "zoomIn": "拡大",
+        "zoomOut": "縮小",
+        "toggleFullScreen": "全画面表示の切り替え",
+        "help": "ヘルプ",
+        "openHomepage": "chaiNNerのホームページを開く",
+        "openGitHub": "chaiNNerのGitHubページを開く",
+        "joinDiscord": "chaiNNerのDiscordサーバーに参加",
+        "about": "chaiNNerについて",
+        "releaseNotes": "リリースノート",
+        "collectSystemInformation": "システム情報を収集",
+        "reportIssue": "バグ報告・機能リクエスト",
+        "previewFitImage": "画像をウィンドウに合わせる",
+        "previewActualPixels": "実際のピクセル (1:1)",
+        "previewCycleBackdrop": "背景を切り替え",
+        "previewAutoFollow": "出力に自動追従",
+        "previewOutput": "出力 #{{id}}",
+        "previewClear": "プレビューをクリア",
+        "previewHide": "プレビューペインを非表示"
     }
 }

@@ -1,5 +1,7 @@
 import { BackendData } from './Backend';
 import { FileOpenResult, FileSaveResult, PythonInfo } from './common-types';
+import { FilterTransportReply } from './filters/api';
+import { FilterJob } from './filters/types';
 import { ChainnerSettings } from './settings/settings';
 import { Progress } from './ui/progress';
 import type { ClipboardPaste } from '../main/clipboard';
@@ -21,10 +23,17 @@ export interface InvokeChannels {
     'get-backend-url': ChannelInfo<string>;
     'get-ui-cache': ChannelInfo<BackendData | undefined>;
     'refresh-nodes': ChannelInfo<boolean>;
-    'dir-select': ChannelInfo<OpenDialogReturnValue, [dirPath: string]>;
+    'dir-select': ChannelInfo<OpenDialogReturnValue, [dirPath: string, title?: string]>;
     'file-select': ChannelInfo<
         OpenDialogReturnValue,
-        [filters: FileFilter[], allowMultiple: boolean | undefined, dirPath: string | undefined]
+        [
+            filters: FileFilter[],
+            allowMultiple: boolean | undefined,
+            dirPath: string | undefined,
+            title?: string,
+            /** False: no "All Files" choice after `filters`. */
+            allFiles?: boolean
+        ]
     >;
 
     'file-save-json': ChannelInfo<void, [saveData: SaveData, savePath: string]>;
@@ -45,6 +54,8 @@ export interface InvokeChannels {
      * opened by the OS or the menu.
      */
     'open-save-file': ChannelInfo<void, [path: string]>;
+    /** A filter library request, sent by the main process (the routes refuse the renderer's). */
+    'filter-job': ChannelInfo<FilterTransportReply, [job: FilterJob]>;
 
     // settings
     'get-settings': ChannelInfo<ChainnerSettings>;
@@ -97,6 +108,7 @@ export interface SendChannels {
     'reboot-after-save': SendChannelInfo;
     'set-progress-bar': ChannelInfo<void, [progress: number | null]>;
     'export-viewport': SendChannelInfo<[kind: 'file' | 'clipboard']>;
+    'open-filter-library': SendChannelInfo;
     'file-changed': SendChannelInfo<[eventType: 'add' | 'change' | 'unlink', path: string]>;
 
     // Synchronous IPC channels for preload script

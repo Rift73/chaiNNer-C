@@ -86,6 +86,22 @@ def remove_pip_leftovers(site_packages: list[Path], executable: str) -> None:
         _remove(Path(entry.path), "a folder of an interrupted pip run")
 
 
+def remove_filter_leftovers(storage_dir: Path, executable: str) -> None:
+    """Rolls back a filter library commit that a crash cut short and deletes the
+    filter stages (filters/install.py clean_staging), before any worker runs: the
+    rollback moves plugin files, which a worker's scan loads. The installer is imported
+    only when there are stages, so that the worker's start is not delayed."""
+    vs_dir = storage_dir / "vapoursynth"
+    staging = vs_dir / "filters" / "staging"
+    if not staging.is_dir() or not any(staging.iterdir()):
+        return
+    from nodes.impl.vapoursynth.filters import install
+
+    print(f"Cleaning the filter stages in {staging}")
+    for problem in install.clean_staging(vs_dir, Path(executable)):
+        print(f"Unable to clean a filter stage: {problem}")
+
+
 def remove(storage_dir: str | None, prefix: str, executable: str) -> None:
     """Removes the leftovers in the storage folder the app gave (none given: the backend
     runs from source, and nothing is removed), and pip's in the integrated Python's
@@ -95,6 +111,7 @@ def remove(storage_dir: str | None, prefix: str, executable: str) -> None:
     storage = Path(storage_dir)
     if storage.is_dir():
         remove_ffmpeg_leftovers(storage)
+        remove_filter_leftovers(storage, executable)
     if Path(prefix).resolve().is_relative_to((storage.parent / "python").resolve()):
         paths = sysconfig.get_paths(vars={"base": prefix, "platbase": prefix})
         remove_pip_leftovers(

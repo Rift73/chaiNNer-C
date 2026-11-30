@@ -32,7 +32,6 @@ import tempfile
 import time
 from collections.abc import Iterable
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 WIDTH = 128
@@ -191,7 +190,7 @@ def _family_cases(family: str, methods: list[Any], enums: Any) -> Iterable[dict]
         _statement,
     )
 
-    builder = _Family(family, methods, enums)
+    builder = _Family(family, methods, enums, family)
     builder.build()
     inputs = _flat(builder.inputs())
     defaults = {i.id: i.to_dict().get("def") for i in inputs}
@@ -220,6 +219,10 @@ def _family_cases(family: str, methods: list[Any], enums: Any) -> Iterable[dict]
                 # A required number starts at 0, which no function takes as a size.
                 if not values.get(slot.input_id) and param.default is None:
                     values[slot.input_id] = None if variadic else _fill(slot, param)
+                    if member.id in UPSCALES and param.name in ("width", "height"):
+                        values[slot.input_id] = {"width": WIDTH, "height": HEIGHT}[
+                            param.name
+                        ] * 2
             for at, more in enumerate(plan.more_clips):
                 # A second clip: Stack and the like show what they do with two.
                 values[more] = _record(OTHER_VAR) if at == 0 else None
@@ -303,69 +306,9 @@ def _enforced(item: Any, value: object) -> object:
     return item.enforce_(value)
 
 
-def _any_cases(methods: list[Any], enums: Any) -> Iterable[dict]:
-    """Any Function's: without parameter switches, whose values it could not set."""
-    from nodes.impl.vapoursynth.schema_gen import (
-        ANY_ROW_IDS,
-        ANY_SOCKET_IDS,
-        ANY_SOCKET_NAME_IDS,
-        MAIN_ID,
-        _any_methods,
-        _any_statement,
-        _member_params,
-    )
-
-    for method in _any_methods(methods):
-        values: dict[int, object] = {MAIN_ID: _record(SOURCE_VAR)}
-        rows = iter(ANY_ROW_IDS)
-        sockets = iter(zip(ANY_SOCKET_IDS, ANY_SOCKET_NAME_IDS, strict=True))
-        main, _, params = _member_params(method, enums, True)
-        case = {
-            "id": method.id,
-            "method": method.id,
-            "family": "Any Function",
-            "switch": {},
-            "backend": "",
-            "size": BIG_PICTURES.get(method.id, (WIDTH, HEIGHT)),
-        }
-        problem = "" if main is not None else "it takes no clip"
-        for _init, param, adapter in params:
-            if param.default is not None or param.kind in (
-                "var_keyword",
-                "var_positional",
-            ):
-                continue
-            slot = SimpleNamespace(adapter=adapter)
-            value = _fill(slot, param)
-            if method.id in UPSCALES and param.name in ("width", "height"):
-                value = {"width": WIDTH, "height": HEIGHT}[param.name] * 2
-            if adapter.kind in ("clip", "optional_clip", "clip_or_filter"):
-                socket = next(sockets, None)
-                if socket is None:
-                    problem = "more clips than sockets"
-                    break
-                values[socket[0]], values[socket[1]] = value, param.name
-            elif value is None:
-                problem = f"no trivial value for {param.name}"
-                break
-            elif adapter.kind == "sequence":
-                values[next(rows)] = f"{param.name} = {value}"
-            else:
-                values[next(rows)] = f"{param.name} = {value!r}"
-        if problem:
-            yield {**case, "unwritable": problem}
-            continue
-        try:
-            stmt, imports, many = _written(_any_statement(method, values, "probe"))
-        except (ValueError, StopIteration) as error:
-            yield {**case, "unwritable": str(error)}
-            continue
-        yield {**case, "stmt": stmt, "imports": imports, "many": many}
-
-
 def write_cases(catalog_path: Path, out: Path) -> None:
     from nodes.impl.vapoursynth.catalog import load_catalog, overlay_paths
-    from nodes.impl.vapoursynth.schema_gen import ANY_FUNCTION, EXCLUDED, LOAD_CLIP
+    from nodes.impl.vapoursynth.schema_gen import EXCLUDED, LOAD_CLIP
 
     catalog = load_catalog(catalog_path, overlay_paths(catalog_path.parent))
     by_family: dict[str, list[Any]] = {}
@@ -374,10 +317,7 @@ def write_cases(catalog_path: Path, out: Path) -> None:
             by_family.setdefault(method.family, []).append(method)
     cases: list[dict] = []
     for family, methods in by_family.items():
-        if family == ANY_FUNCTION:
-            cases.extend(_any_cases(methods, catalog.enums))
-        else:
-            cases.extend(_family_cases(family, methods, catalog.enums))
+        cases.extend(_family_cases(family, methods, catalog.enums))
     out.write_text(json.dumps(cases, indent=0), encoding="utf-8")
     print(f"{len(cases)} cases, {sum('unwritable' in c for c in cases)} unwritable")
 

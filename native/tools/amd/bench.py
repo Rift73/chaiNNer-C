@@ -225,10 +225,9 @@ class Bench:
             )[0]
         if name.startswith("MIGraphX"):
             import packages.chaiNNer_migraphx as migraphx_package
+            from nodes.impl.tensorrt import cache as session_cache
             from packages.chaiNNer_migraphx.migraphx.processing import upscale_image
             from packages.chaiNNer_migraphx.migraphx.utility import build_program
-
-            from nodes.impl.tensorrt import cache as session_cache
 
             if migraphx_package.package.disabled:
                 raise RuntimeError(
@@ -295,7 +294,6 @@ class Bench:
             backend,
             vosr.TemporalMode.THREE_FRAMES,
             65,
-            True,
         )
 
 

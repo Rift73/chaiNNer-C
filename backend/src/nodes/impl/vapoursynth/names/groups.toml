@@ -1,0 +1,68 @@
+# Where the EVA name table's groups go in the 21 nodes, with the per-function exceptions for the
+# groups col, adv and frm, and the node for each vsrepo category. Read by filters/suggest.py.
+# A group left out of [group] (adv) has no node of its own; its functions need an exception or
+# fall through to the next step of the suggestion order.
+
+[group]
+den = "Denoise"
+deb = "Deband and Grain"
+dbk = "Deblock"
+ana = "Analog and Composite"
+dhl = "Dehalo"
+shp = "Sharpen and Blur"
+blur = "Sharpen and Blur"
+aa = "Anti-alias"
+ivtc = "Deinterlace"
+mo = "Motion and Frame Rate"
+rs = "Resize"
+col = "Colour"
+geo = "Crop and Borders"
+frm = "Cut and Splice"
+mask = "Masks"
+meas = "Measure"
+txt = "Text and Subtitles"
+
+# A function listed here goes to this node instead of its group's node (or instead of none).
+[function]
+"fmtc.bitdepth" = "Convert Format"
+"fmtc.nativetostack16" = "Convert Format"
+"fmtc.stack16tonative" = "Convert Format"
+"vstools.depth" = "Convert Format"
+"vstools.finalize_clip" = "Convert Format"
+"vstools.initialize_clip" = "Convert Format"
+"vstools.match_clip" = "Convert Format"
+"vszip.Dither" = "Convert Format"
+"std.CopyFrameProps" = "Clip Properties"
+"std.RemoveFrameProps" = "Clip Properties"
+"std.SetFrameProp" = "Clip Properties"
+"std.SetFrameProps" = "Clip Properties"
+"std.ClipToProp" = "Clip Properties"
+"vstools.merge_clip_props" = "Clip Properties"
+"vstools.find_prop_rfs" = "Clip Properties"
+"vstools.get_b" = "Planes"
+"vstools.get_g" = "Planes"
+"vstools.get_r" = "Planes"
+"vstools.get_u" = "Planes"
+"vstools.get_v" = "Planes"
+"vstools.get_y" = "Planes"
+"vstools.plane" = "Planes"
+"std.Lut2" = "Expression"
+"vsexprtools.combine" = "Expression"
+"vsexprtools.expr_func" = "Expression"
+"vsexprtools.norm_expr" = "Expression"
+"std.AssumeFPS" = "Motion and Frame Rate"
+"vstools.change_fps" = "Motion and Frame Rate"
+
+# vsrepo's categories.
+[category]
+"Denoising" = "Denoise"
+"Deinterlacing" = "Deinterlace"
+"Inverse Telecine" = "Deinterlace"
+"Sharpening" = "Sharpen and Blur"
+"Resizing" = "Resize"
+"Format Conversion" = "Resize"
+"Color/Levels" = "Colour"
+"Dot Crawl" = "Analog and Composite"
+"Rainbows" = "Analog and Composite"
+"Subtitles" = "Text and Subtitles"
+"Source/Output" = "Load Clip"

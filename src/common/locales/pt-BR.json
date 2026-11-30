@@ -25,6 +25,31 @@
             "unableToProcessNodes": "Não é possível processar os nós do backend."
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "Você está modificando a cadeia durante a execução. As alterações não afetarão a execução atual.",
+        "modifiedWhilePaused": "Você está modificando a cadeia enquanto a execução está pausada. As alterações não afetarão a execução quando ela for retomada.",
+        "noEffectiveNodes": "Não há nós que tenham efeito. Tente visualizar ou gerar imagens/arquivos.",
+        "allNodesDisabled": "Todos os nós estão desativados. Não há nós para executar.",
+        "noNodes": "Não há nós para executar.",
+        "invalidNodes": "Há nós inválidos no editor. Corrija-os antes de executar.",
+        "previousStillRunning": "Não é possível iniciar porque um executor anterior ainda está em execução.",
+        "unexpectedErrorDetail": "Ocorreu um erro inesperado: {{error}}",
+        "unexpectedError": "Ocorreu um erro inesperado."
+    },
+    "chain": {
+        "opensOnceLoaded": "{{path}} é aberto assim que o chaiNNer carregar todos os seus nós.",
+        "fileInvalidConnectionsTitle": "O arquivo contém conexões inválidas",
+        "fileInvalidConnections": "O arquivo que você está tentando abrir contém conexões que não se encaixam em seus nós (quantidade: {{count}}): uma entrada ou saída que o nó não possui, uma segunda conexão em uma mesma entrada ou um laço. O arquivo será carregado sem elas e marcado como não salvo; ao salvá-lo, elas são removidas do arquivo.",
+        "fileInvalidNodesTitle": "O arquivo contém nós inválidos",
+        "fileInvalidNodes": "O arquivo que você está tentando abrir contém nós indisponíveis no seu sistema (quantidade: {{count}}):\\n\\n{{nodes}}\\n\\nVerifique o gerenciador de dependências para ver se falta alguma dependência; nós de outra versão do chaiNNer podem não existir aqui. O arquivo será carregado sem esses nós e marcado como não salvo; ao salvá-lo, eles são removidos do arquivo.",
+        "unableToOpenFile": "Não foi possível abrir o arquivo {{path}}\\n\\n{{error}}",
+        "unavailableNodesTitle": "A cadeia contém nós indisponíveis",
+        "unavailableNodes": "A cadeia contém nós que agora estão indisponíveis no seu sistema (quantidade: {{count}}):\\n\\n{{nodes}}\\n\\nVerifique o gerenciador de dependências para ver se falta alguma dependência. A cadeia agora está sem esses nós e marcada como não salva; ao salvá-la, eles são removidos do arquivo.",
+        "invalidConnectionsTitle": "A cadeia contém conexões inválidas",
+        "invalidConnections": "A cadeia contém conexões que agora não se encaixam em seus nós (quantidade: {{count}}; uma entrada ou saída que o nó não possui mais). A cadeia agora está sem elas e marcada como não salva; ao salvá-la, elas são removidas do arquivo.",
+        "clipboardInvalidNodesTitle": "A área de transferência contém nós inválidos",
+        "clipboardInvalidNodes": "A cadeia copiada contém nós indisponíveis no seu sistema (quantidade: {{count}}):\\n\\n{{nodes}}\\n\\nVerifique o gerenciador de dependências para ver se falta alguma dependência; nós de outra versão do chaiNNer podem não existir aqui. A cadeia foi colada sem esses nós."
+    },
     "header": {
         "alpha": "Alfa",
         "pause": "Pausar",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "Ver lançamento no GitHub",
         "downloadFromWebsite": "Baixar do chaiNNer.app",
         "ignoreUpdate": "Ignorar atualização",
-        "viewUpdate": "Ver atualização"
+        "viewUpdate": "Ver atualização",
+        "checkForUpdates": "Verificar atualizações",
+        "upToDate": "Você está atualizado: chaiNNer-C v{{version}}.",
+        "developmentBuildUpdates": "Esta é uma versão de desenvolvimento: só uma versão mais recente conta como atualização.",
+        "couldNotCheckForUpdates": "Não foi possível verificar atualizações: {{error}}",
+        "updateAvailableOpenRelease": "Há uma atualização disponível: {{version}}. Gostaria de abrir a página dessa versão?",
+        "ignoreRelease": "Não mostrar novamente para esta versão",
+        "openReleasePage": "Abrir página da versão",
+        "updateAvailableInstall": "Há uma atualização disponível: {{version}}. \"Atualizar agora\" baixa e instala a atualização, e o chaiNNer-C é iniciado novamente; suas configurações e os pacotes instalados são mantidos.",
+        "updateDownloading": "Baixando {{version}}: {{percentage}} %. Depois o chaiNNer-C fecha, instala a atualização e inicia novamente.",
+        "updateNow": "Atualizar agora",
+        "updateFailedTitle": "Atualização não instalada",
+        "updateFailed": "Não foi possível atualizar: {{error}}",
+        "updateInstalledTitle": "Atualizado",
+        "updateInstalled": "O chaiNNer-C foi atualizado para {{release}}.",
+        "updateInstallFailed": "Não foi possível instalar a atualização para {{release}}: {{message}} O zip foi mantido em {{zip}}.",
+        "updateResultUnreadableTitle": "Resultado da atualização não lido",
+        "updateResultUnreadable": "Não foi possível ler o resultado da última atualização. O log em {{folder}} explica o motivo."
     },
     "inputs": {
         "copyInputOverrideId": "Copiar ID de substituição de entrada",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "Copiar caminho completo do diretório",
             "openInFileExplorer": "Abrir no explorador de arquivos",
             "selectDirectory": "Selecionar um diretório...",
-            "clickToSelect": "Clique para selecionar..."
+            "clickToSelect": "Clique para selecionar...",
+            "onlyOneDirectory": "{{label}} aceita apenas um diretório.",
+            "dropDirectory": "Solte um diretório em {{label}}, não um arquivo."
         },
         "extractValueIntoNode": "Extrair valor para um novo nó",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "Hex"
+        },
+        "videoSeek": {
+            "firstFrame": "Primeiro quadro (Home)",
+            "frameBack": "Quadro anterior (Esquerda)",
+            "frameForward": "Próximo quadro (Direita)",
+            "in": "Definir início",
+            "lastFrame": "Último quadro (End)",
+            "loopRunsAllItems": "\"Executar este quadro\" está desativado aqui: uma fonte de laço sem barra de busca (como Load Images) também alimenta este visualizador.",
+            "out": "Definir fim",
+            "runThisFrame": "Executar este quadro",
+            "secondBack": "Voltar 1 segundo (Shift+Esquerda)",
+            "secondForward": "Avançar 1 segundo (Shift+Direita)",
+            "setIn": "Iniciar o intervalo de quadros aqui",
+            "setOut": "Terminar o intervalo de quadros aqui",
+            "tenBack": "Voltar 10 quadros (Shift+Esquerda)",
+            "tenForward": "Avançar 10 quadros (Shift+Direita)",
+            "waitingForVideo": "A barra de busca funciona depois que o nó ler o vídeo.",
+            "waitingForVideos": "A barra de busca funciona depois que os nós anteriores a este lerem seus vídeos."
+        },
+        "dropdown": {
+            "search": "Pesquisar...",
+            "noMatchingOptions": "Nenhuma opção correspondente."
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "Fundo: preto",
+            "backgroundTheme": "Fundo: cor do tema",
+            "backgroundWhite": "Fundo: branco",
+            "close": "Fechar (Esc)",
+            "compareA": "Imagem à esquerda da divisão (A)",
+            "compareB": "Imagem à direita da divisão (B)",
+            "fit": "Ajustar à janela (clique duplo)",
+            "fullscreen": "Tela cheia (F)",
             "imageNotAvailable": "Imagem não disponível.",
-            "imagePreviewFailed": "Falha ao carregar a pré-visualização da imagem; provavelmente o tipo de arquivo não é suportado."
+            "imagePreviewFailed": "Falha ao carregar a pré-visualização da imagem; provavelmente o tipo de arquivo não é suportado.",
+            "maximize": "Maximizar",
+            "realSize": "Tamanho real",
+            "split": "Dividir entre A e B",
+            "swap": "Trocar A e B",
+            "zoomOfPreview": "{{percent}} % (pré-visualização de {{width}} px)"
         },
         "model": {
             "modelNotAvailable": "Dados do modelo não disponíveis."
@@ -188,8 +267,14 @@
         "checkingPython": "Procurando um Python válido no ambiente do sistema...",
         "downloadingPython": "Baixando Python integrado...",
         "extractingPython": "Extraindo arquivos baixados...",
+        "waitingForPython": "Aguardando outro chaiNNer-C terminar de instalar o Python...",
         "loading": "Carregando...",
-        "startingBackend": "Iniciando processo backend..."
+        "startingBackend": "Iniciando processo backend...",
+        "proxyHint": "O download usa as configurações de proxy do seu sistema ou HTTPS_PROXY, se estiver definida.",
+        "errorLabel": "Erro:",
+        "installFailedTitle": "Não foi possível atualizar um pacote",
+        "installFailed": "Não foi possível instalar {{packages}}, então o chaiNNer funciona com a versão mais antiga: modelos que precisam da nova (como RSR) não serão carregados. A próxima inicialização tenta novamente.",
+        "installProxyHint": "É necessário acesso à internet; um proxy deve ser definido em HTTPS_PROXY."
     },
     "typeTags": {
         "optional": "opcional"
@@ -220,6 +305,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -284,6 +370,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "Pacotes com atualizações de dependência disponíveis: {{count}}.",
+        "failedToInstall": "Falha ao instalar {{name}}",
+        "failedToUninstall": "Falha ao desinstalar {{name}}"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "Adicione como um pacote um plugin do VapourSynth (.dll), um script Python (.py), um arquivo compactado (.zip, .7z, .rar) ou uma pasta sua: escolha-o ou solte-o nesta janela. Ele é verificado e carregado em teste primeiro; depois você escolhe onde ficam suas funções, como em uma instalação pela biblioteca.",
+            "pick": "Escolher um arquivo...",
+            "pickFolder": "Adicionar pasta...",
+            "pickFolderTitle": "Adicionar uma pasta como um pacote",
+            "pickTitle": "Adicionar um plugin, um script ou um arquivo compactado",
+            "refused": "Não é um plugin (.dll), um script (.py), um arquivo compactado nem uma pasta: {{files}}",
+            "types": {
+                "all": "Plugins, scripts e arquivos compactados",
+                "archive": "Arquivo compactado",
+                "plugin": "Plugin do VapourSynth",
+                "script": "Script Python"
+            }
+        },
+        "backend": {
+            "starting": "O backend está iniciando. O catálogo é carregado quando ele estiver pronto.",
+            "waiting": "Aguardando o backend..."
+        },
+        "card": {
+            "cannotRun": "Não pode ser executado",
+            "install": "Instalar",
+            "installed": "Instalado",
+            "modified": "Instalado (alterado)",
+            "provided": "Incluído",
+            "update": "Atualizar",
+            "versions": "{{installed}} instalada, {{latest}} disponível"
+        },
+        "details": {
+            "category": "Categoria",
+            "favourite": "Favorito",
+            "goesTo": "Vai para",
+            "goesToLater": "Você escolhe o nó depois do download.",
+            "goesToSuggested": "{{node}} (sugerido; você escolhe depois do download)",
+            "loading": "O catálogo está sendo carregado.",
+            "needs": "Requer",
+            "needsNothing": "Nada além disso",
+            "noCatalog": "Não foi possível carregar o catálogo.",
+            "none": "Nenhum filtro corresponde.",
+            "version": "Versão",
+            "website": "Abrir site",
+            "websiteFailed": "Não foi possível abrir {{url}} (erro {{code}})."
+        },
+        "errors": {
+            "already_provided": "O chaiNNer-C já fornece este plugin.",
+            "bad_layout": "Não foi possível ler o arquivo de layout dos nós.",
+            "bad_record": "O registro dos filtros instalados está danificado.",
+            "bad_reply": "Não foi possível ler a resposta do backend.",
+            "busy": "Outra tarefa da biblioteca de filtros está em execução. Aguarde o fim dela.",
+            "busy_recovery": "Uma instalação inacabada está sendo desfeita. Inicie o chaiNNer-C novamente para concluir.",
+            "busy_run": "Uma cadeia está em execução. Pare-a ou aguarde o fim e tente novamente.",
+            "cancelled": "A instalação foi cancelada.",
+            "download_failed": "O download falhou.",
+            "extract_failed": "Não foi possível descompactar o download.",
+            "forbidden": "A biblioteca de filtros recusou a solicitação: ela não veio do chaiNNer-C.",
+            "hash_mismatch": "O download não corresponde ao checksum do catálogo, por isso não foi instalado.",
+            "in_use": "Um arquivo está em uso por outro programa. Feche as pré-visualizações e tente novamente.",
+            "load_failed": "O VapourSynth não conseguiu carregar o plugin.",
+            "name_taken": "Já existe um nó com esse nome.",
+            "notReady": "O backend não está pronto ou outra tarefa está em execução.",
+            "stale_layout": "O layout dos nós mudou nesse meio tempo. Abra a biblioteca novamente e repita o passo.",
+            "transport": "Não foi possível alcançar o backend.",
+            "unknown": "O backend relatou um erro.",
+            "unsupported": "Este pacote não pode ser executado com este VapourSynth."
+        },
+        "job": {
+            "cancel": "Cancelando...",
+            "catalog": "Carregando o catálogo...",
+            "commit": "Instalando; a lista de nós é recarregada...",
+            "discard": "Descartando o download...",
+            "layout": "Carregando o layout dos nós...",
+            "remove": "Removendo...",
+            "setLayout": "Salvando o layout dos nós...",
+            "stage": "Baixando, verificando e carregando em teste...",
+            "update": "Baixando, verificando e carregando em teste a atualização..."
+        },
+        "manage": {
+            "chainUses": "A cadeia aberta usa {{functions}}: verifique esses nós depois de salvar.",
+            "confirmDelete": "Excluir o nó {{name}}?",
+            "confirmDeleteEntries": "Excluir o nó {{name}}? Suas entradas ({{others}}) voltam para os nós em que o chaiNNer-C as distribui.",
+            "confirmHide": "A cadeia aberta usa {{name}}. Se for ocultado, ele deixa de aparecer na lista Method do nó.",
+            "confirmMove": "A cadeia aberta usa {{name}}. Depois da mudança, o nó dela deixa de oferecê-lo.",
+            "confirmRemove": "Remover o pacote de filtros {{name}}?",
+            "confirmRemoveOthers": "Remover o pacote de filtros {{name}}? Estas entradas saem junto: {{others}}.",
+            "continue": "Continuar",
+            "create": "Criar",
+            "deleteNode": "Excluir nó",
+            "fromPackage": "de {{package}}",
+            "hidden": "oculto",
+            "hide": "Ocultar",
+            "loading": "O layout dos nós está sendo carregado.",
+            "moveTo": "Mover para...",
+            "newNode": "Novo nó",
+            "newNodeName": "Nome do novo nó:",
+            "removeFilter": "Remover filtro",
+            "rename": "Renomear",
+            "renameEntry": "Renomear entrada",
+            "renameEntryName": "Nome na lista Method do nó (vazio: o padrão):",
+            "renameNode": "Renomear nó",
+            "renameNodeName": "Novo nome do nó:",
+            "saved": "Salvo. A lista de nós foi recarregada.",
+            "search": "Pesquisar entradas por nome ou id da função",
+            "searchResults": "Entradas correspondentes",
+            "show": "Mostrar",
+            "toAnyFunction": "Filtros para Any Function",
+            "yours": "seu"
+        },
+        "nodeSearch": {
+            "addFilter": "Adicionar filtro...",
+            "available": "Disponível para instalar"
+        },
+        "place": {
+            "done": "Instalado: {{packages}}.",
+            "hide": "Ocultar",
+            "install": "Instalar",
+            "keepsPlace": "Já posicionado: mantém seu nó, nome e visibilidade.",
+            "needsName": "Digite um nome com uma letra ou um dígito.",
+            "newNode": "Novo nó...",
+            "newNodeName": "Nome do novo nó",
+            "reserved": "Um nó integrado tem este nome.",
+            "summary": "{{packages}}: funções encontradas: {{count}}",
+            "taken": "Outro nó tem este nome.",
+            "title": "Para onde deve ir?"
+        },
+        "reasons": {
+            "api3": "Feito para um VapourSynth mais antigo",
+            "api_too_new": "Feito para um VapourSynth mais novo",
+            "crashed": "Travou ao carregar",
+            "no_build": "Sem versão para este sistema",
+            "no_plugin": "Não contém plugin",
+            "not_a_plugin": "Não é um plugin do VapourSynth",
+            "other": "Não pode ser executado aqui ({{reason}})",
+            "provided": "Já fornecido pelo chaiNNer-C",
+            "timeout": "O carregamento demorou demais",
+            "unknown": "Não pode ser executado com este VapourSynth"
+        },
+        "remove": {
+            "button": "Remover",
+            "confirm": "Remover",
+            "done": "Removido: {{packages}}.",
+            "neededBy": "Não pode ser removido",
+            "neededByText": "{{packages}} precisam dele. Remova-os primeiro.",
+            "question": "Remover {{packages}}? As funções dos nós dele somem, e uma cadeia que as usa as mostra como ausentes.",
+            "unusedDependencies": "Remover também o que só ele precisava: {{packages}}"
+        },
+        "retry": "Tentar novamente",
+        "search": "Pesquisar por nome, categoria ou o que faz",
+        "shelves": {
+            "all": "Todos",
+            "favourites": "Favoritos",
+            "installed": "Instalados",
+            "recent": "Recentes",
+            "uncategorised": "Outros"
+        },
+        "stage": {
+            "error": "Requer atenção",
+            "leftOut": "Funções que não retornam clipe são deixadas de fora",
+            "missingRequirement": "Requer {{requirement}}, que não está instalado"
+        },
+        "title": "Biblioteca de filtros",
+        "views": {
+            "addFile": "Adicionar arquivo",
+            "library": "Biblioteca",
+            "manage": "Gerenciar"
         }
     },
     "note": {
@@ -305,7 +560,8 @@
         "eta": "Tempo restante:",
         "outdated": "Desatualizado",
         "paused": "Pausado",
-        "finished": "Concluído"
+        "finished": "Concluído",
+        "onlyOneFile": "{{label}} aceita apenas um arquivo."
     },
     "color": {
         "resetToOld": "Redefinir para cor antiga",
@@ -340,8 +596,10 @@
         "unlock": "Desbloquear",
         "lock": "Bloquear",
         "refreshPreview": "Atualizar pré-visualização",
+        "previewClip": "Pré-visualizar",
         "delete": "Excluir",
-        "openDocumentation": "Abrir documentação"
+        "openDocumentation": "Abrir documentação",
+        "clear": "Limpar"
     },
     "nodesMenu": {
         "copy": "Copiar",
@@ -377,7 +635,9 @@
             "typeIs": "<name>{{name}}</name> é {{type}}.",
             "typeIsNot": "<name>{{name}}</name> não é {{type}}.",
             "typeIsOfType": "<name>{{name}}</name> é do tipo <type/>.",
-            "typeIsNotOfType": "<name>{{name}}</name> não é do tipo <type/>."
+            "typeIsNotOfType": "<name>{{name}}</name> não é do tipo <type/>.",
+            "iteratedBy": "<name>{{name}}</name> é iterado por <name>{{source}}</name>.",
+            "notIteratedBy": "<name>{{name}}</name> não é iterado por <name>{{source}}</name>."
         },
         "nodeDocs": {
             "optional": "opcional",
@@ -397,5 +657,60 @@
         "nodesList": {
             "noNodesFound": "Nenhum nó encontrado"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "Erro inesperado",
+        "unexpectedError": "O backend Python encontrou um erro inesperado. O chaiNNer será encerrado agora. Erro: {{error}}",
+        "exitCode": "código de saída {{code}}",
+        "signal": "sinal {{signal}}",
+        "lastOutput": "Sua última saída:",
+        "unableToStart": "Não foi possível iniciar o backend",
+        "stoppedWhileStarting": "O backend Python parou enquanto o chaiNNer estava iniciando ({{status}}). O chaiNNer será encerrado agora.",
+        "fullLog": "O log completo está em {{folder}}."
+    },
+    "menu": {
+        "developmentBuild": "(versão de desenvolvimento)",
+        "checkForUpdates": "Verificar atualizações...",
+        "file": "Arquivo",
+        "new": "Novo",
+        "open": "Abrir...",
+        "openRecent": "Abrir recente",
+        "noRecentEntries": "Nenhuma entrada",
+        "clearRecent": "Limpar abertos recentemente",
+        "save": "Salvar",
+        "saveAs": "Salvar como...",
+        "exportForSharing": "Exportar para compartilhar",
+        "exportViewportPng": "Exportar a área de visualização como PNG",
+        "exportViewportClipboard": "Exportar a área de visualização para a área de transferência",
+        "filterLibrary": "Biblioteca de filtros...",
+        "exit": "Sair",
+        "edit": "Editar",
+        "undo": "Desfazer",
+        "redo": "Refazer",
+        "cut": "Recortar",
+        "duplicateWithConnections": "Duplicar com conexões",
+        "formatChain": "Formatar cadeia",
+        "view": "Exibir",
+        "reload": "Recarregar",
+        "forceReload": "Forçar recarregamento",
+        "actualSize": "Tamanho real",
+        "zoomIn": "Aumentar zoom",
+        "zoomOut": "Diminuir zoom",
+        "toggleFullScreen": "Alternar tela cheia",
+        "help": "Ajuda",
+        "openHomepage": "Abrir a página inicial do chaiNNer",
+        "openGitHub": "Abrir a página do chaiNNer no GitHub",
+        "joinDiscord": "Entrar no servidor do Discord do chaiNNer",
+        "about": "Sobre o chaiNNer",
+        "releaseNotes": "Notas da versão",
+        "collectSystemInformation": "Coletar informações do sistema",
+        "reportIssue": "Relatar um bug ou solicitar um recurso",
+        "previewFitImage": "Ajustar imagem",
+        "previewActualPixels": "Pixels reais (1:1)",
+        "previewCycleBackdrop": "Alternar fundo",
+        "previewAutoFollow": "Seguir saída automaticamente",
+        "previewOutput": "Saída #{{id}}",
+        "previewClear": "Limpar pré-visualização",
+        "previewHide": "Ocultar painel de pré-visualização"
     }
 }

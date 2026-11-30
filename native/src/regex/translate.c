@@ -539,6 +539,20 @@ static bool visit_post(translator *t, const chn_ast *ast) {
         case CHN_AST_ASSERT_WORD_BOUNDARY:
             look = unicode ? CHN_HIR_LOOK_WORD_UNICODE : CHN_HIR_LOOK_WORD_ASCII;
             break;
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+        case CHN_AST_ASSERT_WORD_START:
+            look = unicode ? CHN_HIR_LOOK_WORD_START_UNICODE : CHN_HIR_LOOK_WORD_START_ASCII;
+            break;
+        case CHN_AST_ASSERT_WORD_END:
+            look = unicode ? CHN_HIR_LOOK_WORD_END_UNICODE : CHN_HIR_LOOK_WORD_END_ASCII;
+            break;
+        case CHN_AST_ASSERT_WORD_START_HALF:
+            look = unicode ? CHN_HIR_LOOK_WORD_START_HALF_UNICODE : CHN_HIR_LOOK_WORD_START_HALF_ASCII;
+            break;
+        case CHN_AST_ASSERT_WORD_END_HALF:
+            look = unicode ? CHN_HIR_LOOK_WORD_END_HALF_UNICODE : CHN_HIR_LOOK_WORD_END_HALF_ASCII;
+            break;
+#endif
         default:
             look = unicode ? CHN_HIR_LOOK_WORD_UNICODE_NEGATE : CHN_HIR_LOOK_WORD_ASCII_NEGATE;
             break;

@@ -102,6 +102,12 @@ echo "building $commit ($ref of $repo) in $work"
 rm -rf "$work/src" "$work/build"
 mkdir -p "$work/src" "$work/build" "$work/cache/home"
 git -C "$repo" archive --format=tar "$commit" | tar -x -C "$work/src"
+if [ "$package" = yes ] && [ ! -f "$work/src/forge.config.js" ]; then
+    # The legacy Linux zip uses the stock Electron frontend. Materialize it only in the export.
+    stock_ref=$(cat "$work/src/native/app/stock-frontend-ref.txt")
+    git -C "$repo" archive --format=tar "$stock_ref" -- src vite forge.config.js index.html \
+        package.json package-lock.json tsconfig.json | tar --skip-old-files -x -C "$work/src"
+fi
 docker build -t cnl-build "$work/src/native/linux"
 docker run --rm --name "cnl-build-release-$$" --memory=16g --user "$(id -u):$(id -g)" -v "$work:/work" "${mounts[@]}" \
     -w /work/src -e HOME=/work/cache/home -e CI=1 -e "CHAINNER_BUILD_TREE=$tree" -e "CHAINNER_BUILD_DATE=$date" cnl-build \

@@ -31,7 +31,6 @@ from nodes.impl.pytorch.vosr2_memory import vram_budget
 from nodes.impl.pytorch.vosr2_scene import WindowPlan
 from nodes.impl.pytorch.vosr2_temporal import TemporalMode
 from nodes.impl.pytorch.vosr2_temporal_step import TemporalStep, frames_ahead
-from nodes.impl.pytorch.vosr2_texture import Grain, restore_with_texture
 from nodes.impl.pytorch.vosr2_trt_pipeline import (
     lease_full_session,
     release_full_session,
@@ -39,7 +38,6 @@ from nodes.impl.pytorch.vosr2_trt_pipeline import (
 from nodes.impl.pytorch.vosr2_trt_restore import LOW_MEMORY, LatentStatistics, restore
 from nodes.impl.pytorch.vosr2_warm_up import ready_small_steps
 from nodes.properties.inputs import (
-    BoolInput,
     EnumInput,
     ImageInput,
     NumberInput,
@@ -70,13 +68,11 @@ TEMPORAL_METHODS = {
 
 @dataclass
 class _VideoState:
-    """The node's state in a Load Video loop run: the temporal step, the last frame (its
-    index and input), with which the grain changes only where the picture does, and the
-    shot's window layout, so that seams stay put within a shot."""
+    """The node's state in a Load Video loop run: the temporal step and the shot's window
+    layout, so that seams stay put within a shot."""
 
     windows: WindowPlan
     step: TemporalStep | None = None
-    frame: tuple[int, np.ndarray] | None = None
 
 
 @processing_group.register(
@@ -147,12 +143,6 @@ class _VideoState:
                 hint=True,
             ),
         ),
-        BoolInput("Texture Fix", default=True)
-        .with_id(8)
-        .with_docs(
-            "Gives flat grainy areas one fine grain across the restoration windows, as strong as the input's grain and in its colours; in a video, still areas keep one grain. Off keeps the model's own output there.",
-            hint=True,
-        ),
     ],
     outputs=[
         ImageOutput(
@@ -176,7 +166,6 @@ def upscale_image_vosr_node(
     backend: VosrBackend,
     method: TemporalMode,
     strength: int,
-    texture: bool,
 ) -> np.ndarray:
     device = get_settings(context).device
     if backend in TENSORRT_BACKENDS and torch.version.hip:
@@ -205,30 +194,17 @@ def upscale_image_vosr_node(
     model = ensure_model(context)
     faces = ensure_face_model(context)
     view = context.iteration
-    # Without Texture Fix there is no grain pass.
-    grain = Grain(seed.to_u32()) if texture else None
     state = None
     if view is not None and view.iterated_by(0) == LOAD_VIDEO:
         state = view.state
         if not isinstance(state, _VideoState):
             state = _VideoState(windows=WindowPlan(faces))
             view.state = state
-        last = state.frame
-        if (
-            grain is not None
-            and last is not None
-            and last[0] == view.index - 1
-            and last[1].shape == img.shape
-        ):
-            grain = Grain(seed.to_u32(), view.index, last[1])
-        state.frame = (view.index, img)
 
     # A video keeps one plan (one layout per shot); an image gets its own.
     windows = WindowPlan(faces) if state is None else state.windows
 
-    def upscale(
-        image: np.ndarray, restore_context: NodeContext, grain: Grain | None = None
-    ) -> np.ndarray:
+    def upscale(image: np.ndarray, restore_context: NodeContext) -> np.ndarray:
         # A video's restorations run one at a time, in frame order.
         windows.begin_frame(image)
         return _upscale(
@@ -240,12 +216,11 @@ def upscale_image_vosr_node(
             color,
             memory,
             backend,
-            grain,
             windows,
         )
 
     if strength == 0 or view is None or state is None:
-        return upscale(img, context, grain)
+        return upscale(img, context)
     inputs = (model, scale, seed, color, memory, backend, method, strength)
     step = state.step
     if step is None:
@@ -266,30 +241,14 @@ def upscale_image_vosr_node(
                 frames_ahead(method),
                 lookahead,
             )
-    # The grain comes last: stabilization would blend each frame's grain with its
-    # neighbours'. The next frame's restoration goes on meanwhile.
-    try:
-        output = restore_with_texture(
-            lambda: step.frame(
-                context,
-                view.index,
-                img,
-                lambda offset: view.peek(0, offset),
-                upscale,
-                inputs,
-                settle=False,
-            ),
-            img,
-            scale,
-            grain,
-            context.suspend,
-            device,
-        )
-    except BaseException:
-        step.settle(failed=True)
-        raise
-    step.settle()
-    return output
+    return step.frame(
+        context,
+        view.index,
+        img,
+        lambda offset: view.peek(0, offset),
+        upscale,
+        inputs,
+    )
 
 
 def _session(backend: VosrBackend, memory: VosrMemoryMode) -> bool:
@@ -309,11 +268,10 @@ def _upscale(
     color: VosrColorCorrection,
     memory: VosrMemoryMode,
     backend: VosrBackend,
-    grain: Grain | None,
     windows: WindowPlan,
 ) -> np.ndarray:
-    """One image's restoration, the device and backend already checked; with `grain`,
-    also its grain. `windows` plans the window layout (a video's keeps each shot's)."""
+    """One image's restoration, the device and backend already checked. `windows` plans
+    the window layout (a video's keeps each shot's)."""
     settings = get_settings(context)
     device = settings.device
     # BF16 with FP32 VAE (and the engines' FP32 exceptions); the CPU uses FP32.
@@ -343,7 +301,8 @@ def _upscale(
                 "VOSR MIGraphX cannot stream weights: GPU Memory Low runs on PyTorch"
             )
         release_full_session(context.node_id)
-    ready_small_steps(device, engine is not None)
+    if engine is not None:
+        ready_small_steps(device)
     # After a possible engine build (minutes): the resized image is not held meanwhile.
     image, reference = prepare_image(img, scale)
     context.add_cleanup(
@@ -370,24 +329,17 @@ def _upscale(
                 shrink=None if low is None else session.shrink,
                 own=session.held_bytes,
             ) as check:
-                return restore_with_texture(
-                    lambda: restore(
-                        statistics,
-                        image,
-                        reference,
-                        seed.to_u32(),
-                        color,
-                        context,
-                        check,
-                        session,
-                        windows=windows,
-                        low=low,
-                    ),
-                    img,
-                    scale,
-                    grain,
+                return restore(
+                    statistics,
+                    image,
+                    reference,
+                    seed.to_u32(),
+                    color,
+                    context,
                     check,
-                    device,
+                    session,
+                    windows=windows,
+                    low=low,
                 )
     with lease_bundle(context, model, dtype, reuse=reuse) as bundle:
         with vram_budget(
@@ -397,25 +349,18 @@ def _upscale(
             settings.budget_limit,
             prepare=lambda: bundle.prepare(device, memory),
         ) as check:
-            return restore_with_texture(
-                lambda: upscale_scene_focus(
-                    bundle,
-                    image,
-                    reference,
-                    device,
-                    seed.to_u32(),
-                    memory,
-                    color,
-                    context,
-                    check,
-                    optimized=device.type == "cuda",
-                    windows=windows,
-                    retain=reuse,
-                    no_graphs=context.storage_dir / "vosr2-no-cuda-graphs",
-                ),
-                img,
-                scale,
-                grain,
-                check,
+            return upscale_scene_focus(
+                bundle,
+                image,
+                reference,
                 device,
+                seed.to_u32(),
+                memory,
+                color,
+                context,
+                check,
+                optimized=device.type == "cuda",
+                windows=windows,
+                retain=reuse,
+                no_graphs=context.storage_dir / "vosr2-no-cuda-graphs",
             )

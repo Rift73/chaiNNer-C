@@ -25,6 +25,31 @@
             "unableToProcessNodes": "Backend-knooppunten kunnen niet worden verwerkt."
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "Je bewerkt de keten terwijl deze wordt uitgevoerd. De wijzigingen hebben geen invloed op de huidige uitvoering.",
+        "modifiedWhilePaused": "Je bewerkt de keten terwijl de uitvoering is gepauzeerd. De wijzigingen hebben geen invloed op de uitvoering wanneer die wordt hervat.",
+        "noEffectiveNodes": "Er zijn geen knooppunten met effect. Probeer afbeeldingen/bestanden te bekijken of uit te voeren.",
+        "allNodesDisabled": "Alle knooppunten zijn uitgeschakeld. Er zijn geen knooppunten om uit te voeren.",
+        "noNodes": "Er zijn geen knooppunten om uit te voeren.",
+        "invalidNodes": "Er zijn ongeldige knooppunten in de editor. Los die op voordat je uitvoert.",
+        "previousStillRunning": "Kan niet starten omdat een vorige uitvoerder nog draait.",
+        "unexpectedErrorDetail": "Er is een onverwachte fout opgetreden: {{error}}",
+        "unexpectedError": "Er is een onverwachte fout opgetreden."
+    },
+    "chain": {
+        "opensOnceLoaded": "{{path}} wordt geopend zodra chaiNNer al zijn knooppunten heeft geladen.",
+        "fileInvalidConnectionsTitle": "Bestand bevat ongeldige verbindingen",
+        "fileInvalidConnections": "Het bestand dat je probeert te openen bevat {{count}} verbinding(en) die niet bij hun knooppunten passen: een invoer of uitvoer die het knooppunt niet heeft, een tweede verbinding naar één invoer, of een lus. Het bestand wordt nu zonder die verbindingen geladen en is als niet-opgeslagen gemarkeerd, dus opslaan verwijdert ze uit het bestand.",
+        "fileInvalidNodesTitle": "Bestand bevat ongeldige knooppunten",
+        "fileInvalidNodes": "Het bestand dat je probeert te openen bevat {{count}} knooppunt(en) die niet beschikbaar zijn op je systeem:\n\n{{nodes}}\n\nControleer de afhankelijkheidsmanager of je afhankelijkheden mist; knooppunten uit een andere versie van chaiNNer bestaan hier mogelijk niet. Het bestand wordt nu zonder deze knooppunten geladen en is als niet-opgeslagen gemarkeerd, dus opslaan verwijdert ze uit het bestand.",
+        "unableToOpenFile": "Kan bestand {{path}} niet openen\n\n{{error}}",
+        "unavailableNodesTitle": "Keten bevat niet-beschikbare knooppunten",
+        "unavailableNodes": "De keten bevat {{count}} knooppunt(en) die nu niet beschikbaar zijn op je systeem:\n\n{{nodes}}\n\nControleer de afhankelijkheidsmanager of je afhankelijkheden mist. De keten is nu zonder deze knooppunten en is als niet-opgeslagen gemarkeerd, dus opslaan verwijdert ze uit het bestand.",
+        "invalidConnectionsTitle": "Keten bevat ongeldige verbindingen",
+        "invalidConnections": "De keten bevat {{count}} verbinding(en) die nu niet meer bij hun knooppunten passen (een invoer of uitvoer die het knooppunt niet meer heeft). De keten is nu zonder die verbindingen en is als niet-opgeslagen gemarkeerd, dus opslaan verwijdert ze uit het bestand.",
+        "clipboardInvalidNodesTitle": "Klembord bevat ongeldige knooppunten",
+        "clipboardInvalidNodes": "De gekopieerde keten bevat {{count}} knooppunt(en) die niet beschikbaar zijn op je systeem:\n\n{{nodes}}\n\nControleer de afhankelijkheidsmanager of je afhankelijkheden mist; knooppunten uit een andere versie van chaiNNer bestaan hier mogelijk niet. De keten is geplakt zonder deze knooppunten."
+    },
     "header": {
         "alpha": "Alpha",
         "pause": "Pauzeren",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "Bekijk release op GitHub",
         "downloadFromWebsite": "Download van chaiNNer.app",
         "ignoreUpdate": "Update negeren",
-        "viewUpdate": "Update bekijken"
+        "viewUpdate": "Update bekijken",
+        "checkForUpdates": "Op updates controleren",
+        "upToDate": "Je bent up-to-date: chaiNNer-C v{{version}}.",
+        "developmentBuildUpdates": "Dit is een ontwikkelbuild: alleen een nieuwere versie telt als update.",
+        "couldNotCheckForUpdates": "Kan niet op updates controleren: {{error}}",
+        "updateAvailableOpenRelease": "Er is een update beschikbaar: {{version}}. Wil je de releasepagina openen?",
+        "ignoreRelease": "Niet meer tonen voor deze release",
+        "openReleasePage": "Releasepagina openen",
+        "updateAvailableInstall": "Er is een update beschikbaar: {{version}}. Met \"Nu bijwerken\" wordt deze gedownload en geïnstalleerd, waarna chaiNNer-C opnieuw start; je instellingen en geïnstalleerde pakketten blijven behouden.",
+        "updateDownloading": "{{version}} downloaden: {{percentage}} %. Daarna sluit chaiNNer-C af, installeert de update en start opnieuw.",
+        "updateNow": "Nu bijwerken",
+        "updateFailedTitle": "Update niet geïnstalleerd",
+        "updateFailed": "Bijwerken mislukt: {{error}}",
+        "updateInstalledTitle": "Bijgewerkt",
+        "updateInstalled": "chaiNNer-C is bijgewerkt naar {{release}}.",
+        "updateInstallFailed": "De update naar {{release}} kon niet worden geïnstalleerd: {{message}} De zip staat in {{zip}}.",
+        "updateResultUnreadableTitle": "Updateresultaat niet gelezen",
+        "updateResultUnreadable": "Het resultaat van de laatste update kon niet worden gelezen. Het logboek in {{folder}} legt uit waarom."
     },
     "inputs": {
         "copyInputOverrideId": "ID voor invoeroverschrijving kopiëren",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "Volledig directorypad kopiëren",
             "openInFileExplorer": "Openen in Bestandsverkenner",
             "selectDirectory": "Selecteer een directory...",
-            "clickToSelect": "Klik om te selecteren..."
+            "clickToSelect": "Klik om te selecteren...",
+            "onlyOneDirectory": "{{label}} accepteert maar één map.",
+            "dropDirectory": "Sleep een map naar {{label}}, geen bestand."
         },
         "extractValueIntoNode": "Waarde extraheren naar knooppunt",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "Hex"
+        },
+        "videoSeek": {
+            "firstFrame": "Eerste frame (Home)",
+            "frameBack": "Vorig frame (Links)",
+            "frameForward": "Volgend frame (Rechts)",
+            "in": "Start instellen",
+            "lastFrame": "Laatste frame (End)",
+            "loopRunsAllItems": "\"Dit frame uitvoeren\" staat hier uit: een lusbron zonder zoekbalk (zoals Afbeeldingen laden) voedt ook deze viewer.",
+            "out": "Einde instellen",
+            "runThisFrame": "Dit frame uitvoeren",
+            "secondBack": "1 seconde terug (Shift+Links)",
+            "secondForward": "1 seconde vooruit (Shift+Rechts)",
+            "setIn": "Begin het framebereik hier",
+            "setOut": "Beëindig het framebereik hier",
+            "tenBack": "10 frames terug (Shift+Links)",
+            "tenForward": "10 frames vooruit (Shift+Rechts)",
+            "waitingForVideo": "De zoekbalk werkt zodra het knooppunt de video heeft gelezen.",
+            "waitingForVideos": "De zoekbalk werkt zodra de knooppunten vóór dit knooppunt hun video's hebben gelezen."
+        },
+        "dropdown": {
+            "search": "Zoeken...",
+            "noMatchingOptions": "Geen overeenkomende opties."
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "Achtergrond: zwart",
+            "backgroundTheme": "Achtergrond: themakleur",
+            "backgroundWhite": "Achtergrond: wit",
+            "close": "Sluiten (Esc)",
+            "compareA": "Afbeelding links van de splitsing (A)",
+            "compareB": "Afbeelding rechts van de splitsing (B)",
+            "fit": "Aan venster aanpassen (dubbelklik)",
+            "fullscreen": "Volledig scherm (F)",
             "imageNotAvailable": "Afbeelding niet beschikbaar.",
-            "imagePreviewFailed": "Voorvertoning van afbeelding kon niet worden geladen, waarschijnlijk een niet-ondersteund bestandstype."
+            "imagePreviewFailed": "Voorvertoning van afbeelding kon niet worden geladen, waarschijnlijk een niet-ondersteund bestandstype.",
+            "maximize": "Maximaliseren",
+            "realSize": "Werkelijke grootte",
+            "split": "Splitsing tussen A en B",
+            "swap": "A en B verwisselen",
+            "zoomOfPreview": "{{percent}} % (voorvertoning {{width}} px)"
         },
         "model": {
             "modelNotAvailable": "Modelgegevens niet beschikbaar."
@@ -188,8 +267,14 @@
         "checkingPython": "Systeemomgeving controleren op geldige Python...",
         "downloadingPython": "Geïntegreerde Python downloaden...",
         "extractingPython": "Gedownloade bestanden uitpakken...",
+        "waitingForPython": "Wachten tot een andere chaiNNer-C klaar is met het installeren van Python...",
         "loading": "Laden...",
-        "startingBackend": "Backendproces opstarten..."
+        "startingBackend": "Backendproces opstarten...",
+        "proxyHint": "De download gebruikt de proxy-instellingen van je systeem, of HTTPS_PROXY als die is ingesteld.",
+        "errorLabel": "Fout:",
+        "installFailedTitle": "Een pakket kon niet worden bijgewerkt",
+        "installFailed": "{{packages}} kon niet worden geïnstalleerd, dus chaiNNer draait met de oudere versie: modellen die de nieuwe nodig hebben (zoals RSR) worden niet geladen. Bij de volgende start wordt het opnieuw geprobeerd.",
+        "installProxyHint": "Internettoegang is nodig; een proxy moet worden ingesteld in HTTPS_PROXY."
     },
     "typeTags": {
         "optional": "optioneel"
@@ -220,6 +305,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -284,6 +370,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "Er zijn {{count}} pakketten met beschikbare afhankelijkheidsupdates.",
+        "failedToInstall": "Installeren van {{name}} mislukt",
+        "failedToUninstall": "Verwijderen van {{name}} mislukt"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "Voeg een VapourSynth-plug-in (.dll), een Python-script (.py), een archief (.zip, .7z, .rar) of een eigen map toe als één pakket: kies het of sleep het naar dit venster. Het wordt eerst gecontroleerd en proefgeladen; daarna kies je waar de functies terechtkomen, zoals bij een installatie vanuit de bibliotheek.",
+            "pick": "Bestand kiezen...",
+            "pickFolder": "Map toevoegen...",
+            "pickFolderTitle": "Een map als één pakket toevoegen",
+            "pickTitle": "Een plug-in, script of archief toevoegen",
+            "refused": "Geen plug-in (.dll), script (.py), archief of map: {{files}}",
+            "types": {
+                "all": "Plug-ins, scripts en archieven",
+                "archive": "Archief",
+                "plugin": "VapourSynth-plug-in",
+                "script": "Python-script"
+            }
+        },
+        "backend": {
+            "starting": "De backend wordt gestart. De catalogus wordt geladen zodra die klaar is.",
+            "waiting": "Wachten op de backend..."
+        },
+        "card": {
+            "cannotRun": "Kan niet worden uitgevoerd",
+            "install": "Installeren",
+            "installed": "Geïnstalleerd",
+            "modified": "Geïnstalleerd (gewijzigd)",
+            "provided": "Inbegrepen",
+            "update": "Bijwerken",
+            "versions": "{{installed}} geïnstalleerd, {{latest}} beschikbaar"
+        },
+        "details": {
+            "category": "Categorie",
+            "favourite": "Favoriet",
+            "goesTo": "Gaat naar",
+            "goesToLater": "Je kiest het knooppunt na de download.",
+            "goesToSuggested": "{{node}} (voorgesteld; je kiest na de download)",
+            "loading": "De catalogus wordt geladen.",
+            "needs": "Vereist",
+            "needsNothing": "Niets anders",
+            "noCatalog": "De catalogus kon niet worden geladen.",
+            "none": "Geen filter komt overeen.",
+            "version": "Versie",
+            "website": "Website openen",
+            "websiteFailed": "Kan {{url}} niet openen (fout {{code}})."
+        },
+        "errors": {
+            "already_provided": "chaiNNer-C levert deze plug-in al mee.",
+            "bad_layout": "Het bestand met de knooppuntindeling kan niet worden gelezen.",
+            "bad_record": "Het register van geïnstalleerde filters is beschadigd.",
+            "bad_reply": "Het antwoord van de backend kon niet worden gelezen.",
+            "busy": "Er loopt al een andere taak van de filterbibliotheek. Wacht tot die klaar is.",
+            "busy_recovery": "Een onvoltooide installatie wordt ongedaan gemaakt. Start chaiNNer-C opnieuw om dit af te ronden.",
+            "busy_run": "Er wordt een keten uitgevoerd. Stop die of wacht tot die klaar is en probeer het dan opnieuw.",
+            "cancelled": "De installatie is geannuleerd.",
+            "download_failed": "De download is mislukt.",
+            "extract_failed": "De download kon niet worden uitgepakt.",
+            "forbidden": "De filterbibliotheek heeft het verzoek geweigerd: het kwam niet van chaiNNer-C.",
+            "hash_mismatch": "De download komt niet overeen met de controlesom van de catalogus en is daarom niet geïnstalleerd.",
+            "in_use": "Een bestand wordt door een ander programma gebruikt. Sluit de voorvertoningen en probeer het opnieuw.",
+            "load_failed": "VapourSynth kon de plug-in niet laden.",
+            "name_taken": "Er bestaat al een knooppunt met die naam.",
+            "notReady": "De backend is niet gereed, of er loopt een andere taak.",
+            "stale_layout": "De knooppuntindeling is intussen gewijzigd. Open de bibliotheek opnieuw en herhaal de stap.",
+            "transport": "De backend was niet bereikbaar.",
+            "unknown": "De backend meldde een fout.",
+            "unsupported": "Dit pakket kan niet draaien met deze VapourSynth."
+        },
+        "job": {
+            "cancel": "Annuleren...",
+            "catalog": "Catalogus laden...",
+            "commit": "Installeren; de knooppuntenlijst wordt opnieuw geladen...",
+            "discard": "Download verwerpen...",
+            "layout": "Knooppuntindeling laden...",
+            "remove": "Verwijderen...",
+            "setLayout": "Knooppuntindeling opslaan...",
+            "stage": "Downloaden, controleren en proefladen...",
+            "update": "De update downloaden, controleren en proefladen..."
+        },
+        "manage": {
+            "chainUses": "De geopende keten gebruikt {{functions}}: controleer die knooppunten na het opslaan.",
+            "confirmDelete": "Knooppunt {{name}} verwijderen?",
+            "confirmDeleteEntries": "Knooppunt {{name}} verwijderen? De items ({{others}}) gaan terug naar de knooppunten waarin chaiNNer-C ze meelevert.",
+            "confirmHide": "De geopende keten gebruikt {{name}}. Verborgen verschijnt het niet meer in de lijst Methode van het knooppunt.",
+            "confirmMove": "De geopende keten gebruikt {{name}}. Na het verplaatsen biedt het knooppunt het niet meer aan.",
+            "confirmRemove": "Filterpakket {{name}} verwijderen?",
+            "confirmRemoveOthers": "Filterpakket {{name}} verwijderen? Deze items verdwijnen mee: {{others}}.",
+            "continue": "Doorgaan",
+            "create": "Maken",
+            "deleteNode": "Knooppunt verwijderen",
+            "fromPackage": "uit {{package}}",
+            "hidden": "verborgen",
+            "hide": "Verbergen",
+            "loading": "De knooppuntindeling wordt geladen.",
+            "moveTo": "Verplaatsen naar...",
+            "newNode": "Nieuw knooppunt",
+            "newNodeName": "Naam van het nieuwe knooppunt:",
+            "removeFilter": "Filter verwijderen",
+            "rename": "Hernoemen",
+            "renameEntry": "Item hernoemen",
+            "renameEntryName": "Naam in de lijst Methode van het knooppunt (leeg: de standaardnaam):",
+            "renameNode": "Knooppunt hernoemen",
+            "renameNodeName": "Nieuwe naam van het knooppunt:",
+            "saved": "Opgeslagen. De knooppuntenlijst is opnieuw geladen.",
+            "search": "Items zoeken op naam of functie-id",
+            "searchResults": "Overeenkomende items",
+            "show": "Tonen",
+            "toAnyFunction": "Filters naar Any Function",
+            "yours": "van jou"
+        },
+        "nodeSearch": {
+            "addFilter": "Filter toevoegen...",
+            "available": "Beschikbaar om te installeren"
+        },
+        "place": {
+            "done": "Geïnstalleerd: {{packages}}.",
+            "hide": "Verbergen",
+            "install": "Installeren",
+            "keepsPlace": "Al geplaatst: het behoudt zijn knooppunt, naam en zichtbaarheid.",
+            "needsName": "Voer een naam in met een letter of een cijfer.",
+            "newNode": "Nieuw knooppunt...",
+            "newNodeName": "Naam van het nieuwe knooppunt",
+            "reserved": "Een ingebouwd knooppunt heeft deze naam.",
+            "summary": "{{packages}}: {{count}} functies gevonden",
+            "taken": "Een ander knooppunt heeft deze naam.",
+            "title": "Waar moet het naartoe?"
+        },
+        "reasons": {
+            "api3": "Gebouwd voor een oudere VapourSynth",
+            "api_too_new": "Gebouwd voor een nieuwere VapourSynth",
+            "crashed": "Is gecrasht tijdens het laden",
+            "no_build": "Geen build voor dit systeem",
+            "no_plugin": "Bevat geen plug-in",
+            "not_a_plugin": "Geen VapourSynth-plug-in",
+            "other": "Kan hier niet worden uitgevoerd ({{reason}})",
+            "provided": "Al meegeleverd door chaiNNer-C",
+            "timeout": "Laden duurde te lang",
+            "unknown": "Kan niet draaien met deze VapourSynth"
+        },
+        "remove": {
+            "button": "Verwijderen",
+            "confirm": "Verwijderen",
+            "done": "Verwijderd: {{packages}}.",
+            "neededBy": "Kan niet worden verwijderd",
+            "neededByText": "{{packages}} hebben het nodig. Verwijder die eerst.",
+            "question": "{{packages}} verwijderen? De functies van de knooppunten verdwijnen, en een keten die ze gebruikt toont ze als ontbrekend.",
+            "unusedDependencies": "Verwijder ook wat alleen dit nodig had: {{packages}}"
+        },
+        "retry": "Opnieuw proberen",
+        "search": "Zoeken op naam, categorie of wat het doet",
+        "shelves": {
+            "all": "Alles",
+            "favourites": "Favorieten",
+            "installed": "Geïnstalleerd",
+            "recent": "Recent",
+            "uncategorised": "Overig"
+        },
+        "stage": {
+            "error": "Vereist aandacht",
+            "leftOut": "Functies die geen clip teruggeven worden weggelaten",
+            "missingRequirement": "Vereist {{requirement}}, dat niet is geïnstalleerd"
+        },
+        "title": "Filterbibliotheek",
+        "views": {
+            "addFile": "Bestand toevoegen",
+            "library": "Bibliotheek",
+            "manage": "Beheren"
         }
     },
     "note": {
@@ -305,7 +560,8 @@
         "eta": "ETA:",
         "outdated": "Verouderd",
         "paused": "Gepauzeerd",
-        "finished": "Voltooid"
+        "finished": "Voltooid",
+        "onlyOneFile": "{{label}} accepteert maar één bestand."
     },
     "color": {
         "resetToOld": "Terugzetten naar oude kleur",
@@ -340,8 +596,10 @@
         "unlock": "Ontgrendelen",
         "lock": "Vergrendelen",
         "refreshPreview": "Voorvertoning vernieuwen",
+        "previewClip": "Voorvertoning",
         "delete": "Verwijderen",
-        "openDocumentation": "Documentatie openen"
+        "openDocumentation": "Documentatie openen",
+        "clear": "Wissen"
     },
     "nodesMenu": {
         "copy": "Kopiëren",
@@ -377,7 +635,9 @@
             "typeIs": "<name>{{name}}</name> is {{type}}.",
             "typeIsNot": "<name>{{name}}</name> is niet {{type}}.",
             "typeIsOfType": "<name>{{name}}</name> is van het type <type/>.",
-            "typeIsNotOfType": "<name>{{name}}</name> is niet van het type <type/>."
+            "typeIsNotOfType": "<name>{{name}}</name> is niet van het type <type/>.",
+            "iteratedBy": "<name>{{name}}</name> wordt geïtereerd door <name>{{source}}</name>.",
+            "notIteratedBy": "<name>{{name}}</name> wordt niet geïtereerd door <name>{{source}}</name>."
         },
         "nodeDocs": {
             "optional": "optioneel",
@@ -397,5 +657,60 @@
         "nodesList": {
             "noNodesFound": "Geen knooppunten gevonden"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "Onverwachte fout",
+        "unexpectedError": "De Python-backend heeft een onverwachte fout aangetroffen. ChaiNNer wordt nu afgesloten. Fout: {{error}}",
+        "exitCode": "afsluitcode {{code}}",
+        "signal": "signaal {{signal}}",
+        "lastOutput": "De laatste uitvoer:",
+        "unableToStart": "Kan de backend niet starten",
+        "stoppedWhileStarting": "De Python-backend is gestopt terwijl chaiNNer startte ({{status}}). ChaiNNer wordt nu afgesloten.",
+        "fullLog": "Het volledige logboek staat in {{folder}}."
+    },
+    "menu": {
+        "developmentBuild": "(ontwikkelbuild)",
+        "checkForUpdates": "Op updates controleren...",
+        "file": "Bestand",
+        "new": "Nieuw",
+        "open": "Openen...",
+        "openRecent": "Recent openen",
+        "noRecentEntries": "Geen items",
+        "clearRecent": "Recent geopend wissen",
+        "save": "Opslaan",
+        "saveAs": "Opslaan als...",
+        "exportForSharing": "Exporteren om te delen",
+        "exportViewportPng": "Weergave exporteren als PNG",
+        "exportViewportClipboard": "Weergave exporteren naar klembord",
+        "filterLibrary": "Filterbibliotheek...",
+        "exit": "Afsluiten",
+        "edit": "Bewerken",
+        "undo": "Ongedaan maken",
+        "redo": "Opnieuw",
+        "cut": "Knippen",
+        "duplicateWithConnections": "Dupliceren met verbindingen",
+        "formatChain": "Keten opmaken",
+        "view": "Weergave",
+        "reload": "Herladen",
+        "forceReload": "Herladen forceren",
+        "actualSize": "Werkelijke grootte",
+        "zoomIn": "Inzoomen",
+        "zoomOut": "Uitzoomen",
+        "toggleFullScreen": "Volledig scherm in-/uitschakelen",
+        "help": "Help",
+        "openHomepage": "De homepage van chaiNNer openen",
+        "openGitHub": "De GitHub-pagina van chaiNNer openen",
+        "joinDiscord": "Lid worden van de Discord-server van chaiNNer",
+        "about": "Over chaiNNer",
+        "releaseNotes": "Release-opmerkingen",
+        "collectSystemInformation": "Systeeminformatie verzamelen",
+        "reportIssue": "Een bug melden of een functie aanvragen",
+        "previewFitImage": "Afbeelding passend maken",
+        "previewActualPixels": "Werkelijke pixels (1:1)",
+        "previewCycleBackdrop": "Achtergrond wisselen",
+        "previewAutoFollow": "Uitvoer automatisch volgen",
+        "previewOutput": "Uitvoer #{{id}}",
+        "previewClear": "Voorvertoning wissen",
+        "previewHide": "Voorvertoningspaneel verbergen"
     }
 }

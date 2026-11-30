@@ -15,8 +15,9 @@ from . import clips_group
     name="Preview Clips",
     description=[
         (
-            "Shows up to 16 clips in vsview, a separate viewer window, each as an"
-            " output under its name."
+            "Shows up to 16 clips in vsview, each as an output under its name."
+            " The Windows native canvas shows the preview inside the node and can"
+            " open the full viewer. Other interfaces use a separate window."
         ),
         (
             "Run does not render the clips: it writes the script, checks that it loads"

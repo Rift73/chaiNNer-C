@@ -16,10 +16,12 @@ import {
     stringifySourceHandle,
     stringifyTargetHandle,
 } from '../../common/util';
-import { Menu } from '../components/PaneNodeSearchMenu';
+import { Menu, MenuFilterLibrary } from '../components/PaneNodeSearchMenu';
 import { BackendContext } from '../contexts/BackendContext';
 import { ContextMenuContext } from '../contexts/ContextMenuContext';
+import { FilterLibraryContext } from '../contexts/FilterLibraryContext';
 import { GlobalContext, GlobalVolatileContext } from '../contexts/GlobalNodeState';
+import { filterInstallHits } from '../helpers/filterLibrary';
 import { useContextMenu } from './useContextMenu';
 import { useNodeFavorites } from './useNodeFavorites';
 
@@ -240,11 +242,27 @@ export const usePaneNodeSearchMenu = (): UsePaneNodeSearchMenuValue => {
     }, [connectingFrom, matchingEnds]);
 
     const menuSchemata = useMemo(() => [...matchingEnds.keys()], [matchingEnds]);
+    // an empty canvas's search also offers the Filter Library
+    const { catalog: filterCatalog, openFilterLibrary } = useContext(FilterLibraryContext);
+    const filterLibrary = useMemo(
+        (): MenuFilterLibrary | undefined =>
+            connectingFrom
+                ? undefined
+                : {
+                      hits: (query) => filterInstallHits(filterCatalog, query),
+                      open: (identifier) => {
+                          closeContextMenu();
+                          openFilterLibrary(identifier);
+                      },
+                  },
+        [connectingFrom, filterCatalog, openFilterLibrary, closeContextMenu]
+    );
     const menu = useContextMenu(() => (
         <Menu
             categories={categories}
             favorites={favorites}
             featureStates={featureStates}
+            filterLibrary={filterLibrary}
             schemata={menuSchemata}
             suggestions={suggestions}
             onSelect={onSchemaSelect}

@@ -726,6 +726,9 @@ private:
     std::vector<int> tail_;
     std::vector<std::string> chain_start_;
     bool send_broadcast_data_ = false;
+    // Handle-v1 opt-in: skip eager native preview encoding/cache for LargeImageOutput
+    // while preserving native output enforcement and iterated broadcast throttling.
+    bool lazy_large_previews_ = false;
     // The widths of the views that show the run's large images (a seek request's previewSizes; empty: every
     // preview), cn::image_preview::previews's sizes.
     std::vector<uint32_t> preview_sizes_;
@@ -1026,6 +1029,8 @@ Run::Run(const py::dict &plan, py::object hooks_object) : hooks_object_(py_ref(h
                    bind("item_identity"), bind("regular_output"), bind("memo_bytes"), bind("loaded"), bind("preview_url"),
                    bind("aborted_type"), bind("waited")};
     send_broadcast_data_ = plan["send_broadcast_data"].cast<bool>();
+    if (plan.contains("lazy_large_previews"))
+        lazy_large_previews_ = plan["lazy_large_previews"].cast<bool>();
     for (py::handle size : plan["preview_sizes"]) preview_sizes_.push_back(size.cast<uint32_t>());
     preview_interval_ = std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(plan["preview_interval"].cast<double>()));
@@ -3898,6 +3903,7 @@ void Run::broadcast_now(int node, const std::vector<Value> &outputs, const PyRef
     // The node's previews fit one event (cn::image_preview::node_preview_chars): every image's ordinary previews count,
     // and the full-size ones are granted in output order while they fit; a later image past that gets the others alone.
     const auto shown = [&](size_t i) -> const Image * {
+        if (lazy_large_previews_ && plan.outputs[i].large) return nullptr;
         const Image *image = std::get_if<Image>(&outputs[i]);
         return plan.outputs[i].image && image && image->height > 0 && image->width > 0 ? image : nullptr;
     };
@@ -4181,6 +4187,7 @@ void cn_bind_run_executor(py::module_ &module)
         .def("close", &Run::close, py::call_guard<py::gil_scoped_release>())
         .def("lookahead", &Run::lookahead)
         .def("peek", &Run::peek, py::arg("node"), py::arg("input"), py::arg("offset"), py::arg("origin"));
+    module.attr("supports_lazy_large_previews") = true;
     module.def("memo_stats", [] { return cn::run::Memo::get().stats(); },
                "The memo cache's entries, bytes, budget, hits and misses.");
     module.def("memo_set_budget", [](int64_t budget) { return cn::run::Memo::get().set_budget(budget); },

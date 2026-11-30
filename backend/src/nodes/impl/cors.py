@@ -14,13 +14,20 @@ from __future__ import annotations
 from sanic import HTTPResponse, Request, Sanic
 from sanic.response import BaseHTTPResponse
 
+# Routes that grant no origin: the filter library's (server_host.no_web_origin), whose
+# only client sends no Origin. A web page's preflight to them gets no permission.
+CLOSED_PREFIX = "/vapoursynth/filters/"
+
 # sanic-cors's default methods, sorted and joined; it tests a preflight's requested
 # method as a substring of this text, so this does too.
 METHODS = "DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT"
 
 
 def cors_headers(request: Request) -> list[tuple[str, str]]:
-    """The headers sanic-cors's defaults set for request, in its order."""
+    """The headers sanic-cors's defaults set for request, in its order; none for a
+    route under CLOSED_PREFIX."""
+    if request.path.startswith(CLOSED_PREFIX):
+        return []
     origins = request.headers.getall("Origin", None)
     origin = ", ".join(origins) if origins else ""
     # Without an Origin, the wildcard; with one, that origin echoed.

@@ -250,12 +250,12 @@ hide = true
 # ---------------------------------------------------------------- Moved from Any Function
 
 [method."vszip.MosquitoNR"]
-family = "Denoise"
+family = "Deblock"
 label = "Remove mosquito noise (MosquitoNR)"
 labels = { strength = "Strength (0-32)", restore = "Restore coarse content", radius = "Blur radius (1 or 2)" }
 
 [method."vszip.Checkmate"]
-family = "Denoise"
+family = "Analog and Composite"
 label = "Reduce dot crawl (Checkmate)"
 labels = { thr = "Spatial threshold", tmax = "Largest change", tthr2 = "Temporal threshold" }
 

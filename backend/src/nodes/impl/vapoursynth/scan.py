@@ -2,11 +2,31 @@
 nodes are generated from: vs-jetpack's public functions and class-based operations
 (`Mitchell().scale`, `NNEDI3(...).deinterlace`), every loaded plugin's functions, and
 the user's functions (the *.py files of --user-dir and the pip packages listed in
---modules-file).
+--modules-file), and the installed filters' scripts (the *.py files of
+--scripts-dir, source "filter").
 
 A child process of chaiNNer's worker, which never imports VapourSynth:
 
     python -I -B scan.py --out <json> --user-dir <dir> --modules-file <toml>
+        [--scripts-dir <dir>]
+
+Probes, which list one new plugin file or script module before it is installed, in a
+core that has the installed filters (--plugins-dir, loaded by the probe itself so that
+the files or subfolder of the package the file updates can be left out: each
+--replacing is one, relative to --plugins-dir):
+
+    python -I -B scan.py --out <json> --probe-plugin <file> [--plugins-dir <dir>]
+        [--replacing <path>]... [--replacing-distribution <name>]
+    python -I -B scan.py --out <json> --probe-module <dir> <name> [--scripts-dir <dir>]
+        [--replacing <name>]
+
+A probe writes {"schema", "status", ...} with "status" one of "loaded",
+"no_clip_functions" (it loads, but none of its functions returns a clip; "left_out"
+names them), "unsupported" (reason "api3": built for VapourSynth's old plugin
+interface, which R81 refuses), "already_provided" (its identifier, namespace or module
+name is taken) and "load_failed" (reason "not_a_plugin": VapourSynth refused the file;
+"import_failed": the module raised); "message" is VapourSynth's or Python's own text.
+A loaded probe has the scan's function entries.
 
 Standalone: the standard library and VapourSynth only (the parsing helpers import
 neither, so tests use them in-process). A module, function or plugin that fails is
@@ -41,18 +61,19 @@ import importlib.metadata
 import importlib.util
 import inspect
 import json
+import os
 import re
 import sys
 import types
 import typing
 import warnings
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, NamedTuple
+from typing import Any, Callable, Iterable, Mapping, NamedTuple, Sequence
 
 import annotationlib
 import tomllib
 
-SCHEMA = 1
+SCHEMA = 2
 JETPACK = "vsjetpack"
 # Longest error text kept per failure.
 ERROR_CHARS = 1000
@@ -60,6 +81,19 @@ ERROR_CHARS = 1000
 # code, so that chaiNNer can name the module or file whose import hangs: STEP +
 # "importing the user file slow.py".
 STEP = "chaiNNer scan step: "
+# VapourSynth's refusals of a plugin file: one built for API 3 (R81's wording), and an
+# identifier ("already loaded (<identifier>)") or namespace ("namespace <namespace>
+# already populated") that is taken.
+_API3 = re.compile(r"uses API 3, which is no longer supported")
+_TAKEN = re.compile(
+    r"already loaded \((?P<identifier>[^)]+)\)"
+    r"|(?:namespace (?P<namespace>\S+) )?already populated"
+)
+# The file types a probe loads from an installed folder something is left out of.
+_PLUGIN_SUFFIXES = (".dll", ".so", ".dylib")
+# What the probe keeps for the life of the process: its added DLL folders and its
+# environment policy.
+_KEPT: list[Any] = []
 
 _KINDS = {
     inspect.Parameter.POSITIONAL_ONLY: "positional",
@@ -848,9 +882,10 @@ class Scanner:
         )
         globals_ = target.__globals__
         returns = self.annotation(signature.return_annotation, globals_, {})
-        # Library helpers that make no clip are no nodes; a user function without a
-        # return annotation is taken at its word.
-        if not gives_clips(returns) and (source != "user" or returns):
+        # Library helpers that make no clip are no nodes; a function of the user's or
+        # of an installed filter script (vsrepo's scripts have no annotations) without
+        # a return annotation is taken at its word.
+        if not gives_clips(returns) and (source not in ("user", "filter") or returns):
             return
         doc, arg_docs = self.doc(target)
         self.add(
@@ -1003,26 +1038,37 @@ class Scanner:
     def scan_plugins(self, core: Any) -> None:
         for plugin in sorted(core.plugins(), key=lambda plugin: plugin.namespace):
             try:
-                for function in plugin.functions():
-                    returns = plugin_returns(function.return_signature)
-                    if "VideoNode" not in returns:
-                        continue
-                    self.add(
-                        {
-                            "id": f"{plugin.namespace}.{function.name}",
-                            "source": "plugin",
-                            "module": plugin.namespace,
-                            "import": "",
-                            "call": f"core.{plugin.namespace}.{function.name}",
-                            "kind": "plugin",
-                            "params": plugin_params(function.signature),
-                            "returns": returns,
-                            "doc": plugin.name,
-                            "arg_docs": {},
-                        }
-                    )
+                self.scan_plugin(plugin)
             except Exception as error:
                 self.error(f"plugin {plugin.namespace}", error)
+
+    def scan_plugin(self, plugin: Any) -> list[str]:
+        """Adds the plugin's functions that return a clip, each with the plugin's
+        identifier and the file it was loaded from (`plugin_path`: None for a plugin
+        built into the core, resize); returns the names of the others."""
+        left_out: list[str] = []
+        for function in plugin.functions():
+            returns = plugin_returns(function.return_signature)
+            if "VideoNode" not in returns:
+                left_out.append(function.name)
+                continue
+            self.add(
+                {
+                    "id": f"{plugin.namespace}.{function.name}",
+                    "source": "plugin",
+                    "module": plugin.namespace,
+                    "import": "",
+                    "call": f"core.{plugin.namespace}.{function.name}",
+                    "kind": "plugin",
+                    "identifier": plugin.identifier,
+                    "path": plugin.plugin_path,
+                    "params": plugin_params(function.signature),
+                    "returns": returns,
+                    "doc": plugin.name,
+                    "arg_docs": {},
+                }
+            )
+        return left_out
 
 
 def _method_function(cls: type, attribute: str) -> Any:
@@ -1145,60 +1191,62 @@ def _import_all(
     return modules
 
 
+def _name_taken(name: str) -> str | None:
+    """Why a file's module name cannot be used, or None: a name chaiNNer's scripts
+    bind, or one an imported or installed module (on sys.path) or one of chaiNNer's
+    has, which the generated script would import instead."""
+    if name in SCRIPT_NAMES or _NODE_VAR.fullmatch(name):
+        return f"chaiNNer's scripts use the name {name}"
+    try:
+        taken = (
+            name in sys.modules
+            or importlib.util.find_spec(name)
+            or importlib.machinery.PathFinder.find_spec(name, [str(_BACKEND_SRC)])
+        )
+    except (ImportError, ValueError):
+        taken = True
+    if taken:
+        return f"an installed module or one of chaiNNer's has the name {name}"
+    return None
+
+
 def _import_user_files(
-    user_dir: Path, errors: list[str]
+    user_dir: Path, errors: list[str], label: str = "user file"
 ) -> dict[str, types.ModuleType]:
-    """The user folder's *.py files as modules named by their file names. A file
-    whose name an installed module has is skipped: the generated script would import
-    that module instead."""
+    """The folder's *.py files (the user's, or the installed filter scripts with
+    `label` "filter script") as modules named by their file names. A file whose name
+    is taken is skipped."""
     if not user_dir.is_dir():
         return {}
     files: list[Path] = []
     for path in sorted(user_dir.glob("*.py")):
         if not path.stem.isidentifier():
-            errors.append(
-                f"user file {path.name}: the name is not a Python module name"
-            )
+            errors.append(f"{label} {path.name}: the name is not a Python module name")
             continue
-        if path.stem in SCRIPT_NAMES or _NODE_VAR.fullmatch(path.stem):
-            errors.append(
-                f"user file {path.name}: chaiNNer's scripts use the name {path.stem};"
-                " rename the file"
-            )
-            continue
-        try:
-            taken = (
-                path.stem in sys.modules
-                or importlib.util.find_spec(path.stem)
-                or importlib.machinery.PathFinder.find_spec(
-                    path.stem, [str(_BACKEND_SRC)]
-                )
-            )
-        except (ImportError, ValueError):
-            taken = True
-        if taken:
-            errors.append(
-                f"user file {path.name}: an installed module or one of chaiNNer's has"
-                f" the name {path.stem}; rename the file"
-            )
+        taken = _name_taken(path.stem)
+        if taken is not None:
+            errors.append(f"{label} {path.name}: {taken}; rename the file")
             continue
         files.append(path)
-    # Imported as the generated scripts import them, so user files may import each
+    # Imported as the generated scripts import them, so the files may import each
     # other; no installed module has these names.
     sys.path.append(str(user_dir))
     modules: dict[str, types.ModuleType] = {}
     for path in files:
-        _step(f"importing the user file {path.name}")
+        _step(f"importing the {label} {path.name}")
         try:
             modules[path.stem] = importlib.import_module(path.stem)
         except (Exception, SystemExit) as error:
-            errors.append(failure(f"user file {path.name}", error))
+            errors.append(failure(f"{label} {path.name}", error))
     return modules
 
 
-def scan(user_dir: Path, modules_file: Path) -> dict[str, Any]:
+def scan(
+    user_dir: Path, modules_file: Path, scripts_dir: Path | None = None
+) -> dict[str, Any]:
     """The catalog: everything is imported first, so that subclass lists (the
-    kernels of KernelLike) include the user's classes."""
+    kernels of KernelLike) include the user's classes. A filter script named like a
+    user file is skipped."""
     vapoursynth = importlib.import_module("vapoursynth")
     errors: list[str] = []
     distributions = importlib.metadata.packages_distributions()
@@ -1222,9 +1270,20 @@ def scan(user_dir: Path, modules_file: Path) -> dict[str, Any]:
         user_tops.remove(top)
     user_modules = _import_all(dict.fromkeys(user_tops), "user module", errors)
     user_files = _import_user_files(user_dir, errors)
+    filter_scripts = (
+        _import_user_files(scripts_dir, errors, "filter script")
+        if scripts_dir is not None
+        else {}
+    )
     _step("listing the functions")
 
-    modules = {"vapoursynth": vapoursynth, **jetpack, **user_modules, **user_files}
+    modules = {
+        "vapoursynth": vapoursynth,
+        **jetpack,
+        **user_modules,
+        **user_files,
+        **filter_scripts,
+    }
     scanner = Scanner(
         Paths(modules), errors, HIDDEN.get(_version(JETPACK) or "", NOTHING_HIDDEN)
     )
@@ -1234,6 +1293,8 @@ def scan(user_dir: Path, modules_file: Path) -> dict[str, Any]:
     scanner.scan_plugins(vapoursynth.core)
     for top, module in {**user_modules, **user_files}.items():
         scanner.scan_module(top, module, "user")
+    for top, module in filter_scripts.items():
+        scanner.scan_module(top, module, "filter")
     return {
         "schema": SCHEMA,
         # chaiNNer writes the key of the scanned state.
@@ -1248,18 +1309,274 @@ def scan(user_dir: Path, modules_file: Path) -> dict[str, Any]:
     }
 
 
+def _load_installed(
+    core: Any, plugins_dir: Path, replacing: Iterable[str] = ()
+) -> list[str]:
+    """Loads the installed filters' plugins without the paths `replacing` (relative to
+    `plugins_dir`, with "/": the files or the subfolder of the package the probed file
+    updates). A subfolder nothing is left out of is loaded as R81's autoload does, with
+    LoadAllPlugins, which logs and skips what it cannot load; the other files one by
+    one with LoadPlugin, as are loose files. Returns those files' errors (a library
+    beside the plugins, such as FFTW, is no plugin and says so). On Windows each
+    subfolder is also added to the DLL search, so that a probed plugin finds the
+    libraries an installed package put beside the plugins (the plugin's own folder is
+    searched first)."""
+    errors: list[str] = []
+    if not plugins_dir.is_dir():
+        return errors
+    left_out = {path.strip("/").lower() for path in replacing}
+
+    def relative(path: Path) -> str:
+        return path.relative_to(plugins_dir).as_posix().lower()
+
+    def load_file(path: Path) -> None:
+        try:
+            core.std.LoadPlugin(path=str(path))
+        except Exception as error:
+            errors.append(failure(f"installed plugin {relative(path)}", error))
+
+    folders: list[str] = []
+    for entry in sorted(plugins_dir.iterdir()):
+        name = relative(entry)
+        if name in left_out:
+            continue
+        if not entry.is_dir():
+            # a loose library is loaded too (it says it is none); manifests and
+            # weights are not
+            if entry.suffix.lower() in _PLUGIN_SUFFIXES:
+                load_file(entry)
+            continue
+        folders.append(str(entry))
+        if not any(path.startswith(name + "/") for path in left_out):
+            core.std.LoadAllPlugins(path=str(entry))
+            continue
+        for path in sorted(entry.rglob("*")):
+            if (
+                path.is_file()
+                and path.suffix.lower() in _PLUGIN_SUFFIXES
+                and relative(path) not in left_out
+            ):
+                load_file(path)
+    if sys.platform == "win32":
+        # VapourSynth loads a plugin with the default DLL directories (PATH is not
+        # among them, these are)
+        _KEPT.extend(os.add_dll_directory(folder) for folder in folders)
+    return errors
+
+
+def _provider(core: Any, message: str) -> dict[str, Any] | None:
+    """The loaded plugin that a refusal for a taken identifier or namespace names."""
+    match = _TAKEN.search(message)
+    if match is None or (match["identifier"] is None and match["namespace"] is None):
+        return None
+    for plugin in core.plugins():
+        if match["identifier"] in (plugin.identifier, None) and match["namespace"] in (
+            plugin.namespace,
+            None,
+        ):
+            return {
+                "identifier": plugin.identifier,
+                "namespace": plugin.namespace,
+                "path": plugin.plugin_path,
+            }
+    return None
+
+
+def _core_without(vapoursynth: Any, distribution: str) -> tuple[Any, list[str]]:
+    """A core that loads the Python environment's plugins itself instead of R81's
+    autoload (core creation flag DISABLE_AUTO_LOADING, through an environment policy
+    registered before the first use of the core), without the files of `distribution`,
+    the installed wheel the probed file updates. Returns it and the load errors."""
+
+    class NoAutoload(vapoursynth.EnvironmentPolicy):
+        def on_policy_registered(self, api: Any) -> None:
+            self.environment = api.create_environment(
+                vapoursynth.CoreCreationFlags.DISABLE_AUTO_LOADING
+            )
+
+        def on_policy_cleared(self) -> None:
+            pass
+
+        def get_current_environment(self) -> Any:
+            return self.environment
+
+        def set_environment(self, environment: Any) -> Any:
+            previous, self.environment = self.environment, environment
+            return previous
+
+    policy = NoAutoload()
+    _KEPT.append(policy)
+    vapoursynth.register_policy(policy)
+    # R81's own plugin folder, inside its package
+    site = Path(vapoursynth.__file__).resolve().parent / "plugins"
+    left_out = []
+    try:
+        owner = importlib.metadata.distribution(distribution)
+    except importlib.metadata.PackageNotFoundError:
+        # not installed: none of its files is there to leave out
+        pass
+    else:
+        for file in owner.files or []:
+            located = Path(str(owner.locate_file(file))).resolve()
+            if site in located.parents:
+                left_out.append(located.relative_to(site).as_posix())
+    core = vapoursynth.core
+    return core, _load_installed(core, site, left_out)
+
+
+def probe_plugin(
+    path: Path,
+    plugins_dir: Path | None = None,
+    replacing: Iterable[str] = (),
+    replacing_distribution: str | None = None,
+) -> dict[str, Any]:
+    """Loads one plugin file into the core, after the installed filters' plugins of
+    `plugins_dir` without the paths `replacing` (the package this file updates), and
+    lists it as the scan does, or says why VapourSynth refused it (an API 3 plugin may
+    be refused by an error or by a log message alone). A taken identifier or namespace
+    names the plugin that has it ("provider"): another installed filter, or one of
+    the Python environment's plugins. `replacing_distribution`: the file updates that
+    installed wheel, whose plugin R81 would autoload; the core then loads the
+    environment's other plugins itself."""
+    vapoursynth = importlib.import_module("vapoursynth")
+    if replacing_distribution is None:
+        core, errors = vapoursynth.core, []
+    else:
+        core, errors = _core_without(vapoursynth, replacing_distribution)
+    if plugins_dir is not None:
+        errors += _load_installed(core, plugins_dir, replacing)
+    loaded = {plugin.identifier for plugin in core.plugins()}
+    messages: list[str] = []
+    handle = core.add_log_handler(lambda _kind, message: messages.append(message))
+    # The core's own note that a handler was installed.
+    messages.clear()
+    try:
+        core.std.LoadPlugin(path=str(path))
+    except vapoursynth.Error as error:
+        messages.append(str(error))
+    finally:
+        core.remove_log_handler(handle)
+    message = "\n".join(messages)[:ERROR_CHARS]
+    new = [plugin for plugin in core.plugins() if plugin.identifier not in loaded]
+    if not new:
+        if _API3.search(message):
+            return {"status": "unsupported", "reason": "api3", "message": message}
+        if _TAKEN.search(message):
+            return {
+                "status": "already_provided",
+                "message": message,
+                "provider": _provider(core, message),
+            }
+        return {"status": "load_failed", "reason": "not_a_plugin", "message": message}
+    (plugin,) = new
+    scanner = Scanner(Paths({}), errors)
+    left_out = scanner.scan_plugin(plugin)
+    return {
+        "status": "loaded" if scanner.functions else "no_clip_functions",
+        "identifier": plugin.identifier,
+        "namespace": plugin.namespace,
+        "name": plugin.name,
+        "path": plugin.plugin_path,
+        "functions": scanner.functions,
+        "left_out": left_out,
+        "errors": errors,
+    }
+
+
+def probe_module(
+    folder: Path,
+    name: str,
+    scripts_dir: Path | None,
+    replacing: bool = False,
+    import_dirs: Sequence[Path] = (),
+) -> dict[str, Any]:
+    """Imports the module `name` of `folder`, with `import_dirs` (a stage's unpacked
+    wheels it requires) and the installed filter scripts (`scripts_dir`) importable
+    after it, and lists it as the scan lists a filter script. The installed script of
+    that name is taken unless `replacing` (the module updates it: the staged one is
+    found first)."""
+    vapoursynth = importlib.import_module("vapoursynth")
+    taken = _name_taken(name)
+    if taken is None and not replacing and scripts_dir is not None:
+        if (scripts_dir / f"{name}.py").is_file():
+            taken = f"an installed filter script has the name {name}"
+    if taken is not None:
+        return {"status": "already_provided", "name": name, "message": taken}
+    sys.path.append(str(folder))
+    sys.path.extend(str(extra) for extra in import_dirs)
+    if scripts_dir is not None:
+        sys.path.append(str(scripts_dir))
+    try:
+        module = importlib.import_module(name)
+    except (Exception, SystemExit) as error:
+        return {
+            "status": "load_failed",
+            "reason": "import_failed",
+            "name": name,
+            "message": failure(f"filter script {name}", error),
+        }
+    errors: list[str] = []
+    scanner = Scanner(Paths({"vapoursynth": vapoursynth, name: module}), errors)
+    scanner.scan_module(name, module, "filter")
+    return {
+        "status": "loaded" if scanner.functions else "no_clip_functions",
+        "name": name,
+        "path": module.__file__,
+        "functions": scanner.functions,
+        "errors": errors,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Lists VapourSynth functions as chaiNNer's catalog JSON."
     )
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--user-dir", required=True, type=Path)
-    parser.add_argument("--modules-file", required=True, type=Path)
+    parser.add_argument("--user-dir", type=Path)
+    parser.add_argument("--modules-file", type=Path)
+    parser.add_argument("--scripts-dir", type=Path)
+    probe = parser.add_mutually_exclusive_group()
+    probe.add_argument("--probe-plugin", type=Path, metavar="FILE")
+    probe.add_argument("--probe-module", nargs=2, metavar=("DIR", "NAME"))
+    # The installed filters' plugin folder, loaded by the probe itself.
+    parser.add_argument("--plugins-dir", type=Path)
+    # The installed package the probed file updates: its plugin files or subfolder
+    # (relative to --plugins-dir, one per --replacing), or its script module.
+    parser.add_argument("--replacing", action="append", default=[])
+    # The installed wheel (distribution name) the probed plugin file updates.
+    parser.add_argument("--replacing-distribution")
+    # A folder the probed module may import from (a stage's unpacked wheel), one each.
+    parser.add_argument("--import-dir", action="append", default=[], type=Path)
     args = parser.parse_args(argv)
     warnings.simplefilter("ignore")
-    catalog = scan(args.user_dir, args.modules_file)
+    if args.probe_plugin is not None:
+        result = {
+            "schema": SCHEMA,
+            **probe_plugin(
+                args.probe_plugin,
+                args.plugins_dir,
+                args.replacing,
+                args.replacing_distribution,
+            ),
+        }
+    elif args.probe_module is not None:
+        folder, name = args.probe_module
+        result = {
+            "schema": SCHEMA,
+            **probe_module(
+                Path(folder),
+                name,
+                args.scripts_dir,
+                name in args.replacing,
+                args.import_dir,
+            ),
+        }
+    elif args.user_dir is None or args.modules_file is None:
+        parser.error("the scan needs --user-dir and --modules-file")
+    else:
+        result = scan(args.user_dir, args.modules_file, args.scripts_dir)
     args.out.write_text(
-        json.dumps(catalog, ensure_ascii=False, separators=(",", ":")),
+        json.dumps(result, ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8",
     )
     return 0

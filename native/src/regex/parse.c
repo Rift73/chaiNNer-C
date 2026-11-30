@@ -972,6 +972,43 @@ static void parse_perl_class(parser *p, chn_ast_class_perl *cls) {
     cls->kind = (c == 'd' || c == 'D') ? CHN_AST_PERL_DIGIT : ((c == 's' || c == 'S') ? CHN_AST_PERL_SPACE : CHN_AST_PERL_WORD);
 }
 
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+static bool is_word_boundary_name_char(uint32_t c) {
+    return c == '-' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+static bool parse_word_boundary_suffix(parser *p, chn_ast_position escape_start, chn_ast_assertion *assertion) {
+    if (is_eof(p) || cur(p) != '{') return true;
+    const chn_ast_position brace = p->pos;
+    if (!bump_and_bump_space(p)) {
+        return fail(p, CHN_AST_ERR_WORD_BOUNDARY_OR_REPETITION_EOF, span_new(escape_start, p->pos));
+    }
+    if (!is_word_boundary_name_char(cur(p))) {
+        p->pos = brace; /* Counted repetitions are parsed by the normal path. */
+        return true;
+    }
+
+    const chn_ast_position start = p->pos;
+    char name[sizeof("start-half")];
+    size_t length = 0;
+    while (!is_eof(p) && is_word_boundary_name_char(cur(p))) {
+        if (length < sizeof(name)) name[length++] = (char)cur(p);
+        bump_and_bump_space(p);
+    }
+    if (is_eof(p) || cur(p) != '}') {
+        return fail(p, CHN_AST_ERR_WORD_BOUNDARY_UNCLOSED, span_new(brace, p->pos));
+    }
+    if (length == 5 && memcmp(name, "start", 5) == 0) assertion->kind = CHN_AST_ASSERT_WORD_START;
+    else if (length == 3 && memcmp(name, "end", 3) == 0) assertion->kind = CHN_AST_ASSERT_WORD_END;
+    else if (length == 10 && memcmp(name, "start-half", 10) == 0) assertion->kind = CHN_AST_ASSERT_WORD_START_HALF;
+    else if (length == 8 && memcmp(name, "end-half", 8) == 0) assertion->kind = CHN_AST_ASSERT_WORD_END_HALF;
+    else return fail(p, CHN_AST_ERR_WORD_BOUNDARY_UNRECOGNIZED, span_new(start, p->pos));
+    bump(p);
+    assertion->span.end = p->pos;
+    return true;
+}
+#endif
+
 /* ParserI::parse_escape */
 static bool parse_escape(parser *p, primitive *prim) {
     memset(prim, 0, sizeof(*prim));
@@ -1023,7 +1060,17 @@ static bool parse_escape(parser *p, primitive *prim) {
         prim->assertion.kind = c == 'A' ? CHN_AST_ASSERT_START_TEXT
             : (c == 'z' ? CHN_AST_ASSERT_END_TEXT
                         : (c == 'b' ? CHN_AST_ASSERT_WORD_BOUNDARY : CHN_AST_ASSERT_NOT_WORD_BOUNDARY));
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+        if (c == 'b') return parse_word_boundary_suffix(p, start, &prim->assertion);
+#endif
         return true;
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+    case '<': case '>':
+        prim->kind = PRIM_ASSERTION;
+        prim->assertion.span = span;
+        prim->assertion.kind = c == '<' ? CHN_AST_ASSERT_WORD_START : CHN_AST_ASSERT_WORD_END;
+        return true;
+#endif
     default:
         return fail(p, CHN_AST_ERR_ESCAPE_UNRECOGNIZED, span);
     }

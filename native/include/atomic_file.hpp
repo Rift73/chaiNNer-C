@@ -40,8 +40,10 @@ private:
 
 /* Writes `data` to `final`, whose folder must exist: false when `final` already holds exactly these bytes (compared
  * before any temporary file is written; the file is left untouched), true once written and renamed into place.
- * Throws FileError; no temporary file is left after a failure. */
-bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> data);
+ * `durable` flushes the temporary file to the disk before the rename, so a power cut after the call leaves the old
+ * file or the new one, never an empty or partial one; it costs a disk sync per write (for documents and settings,
+ * not for every output). Throws FileError; no temporary file is left after a failure. */
+bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> data, bool durable = false);
 
 /* Moves a finished file (`source`, which may lie on another drive, such as chaiNNer's temporary folder) to `final`
  * through a temporary file in final's folder: false when `final` already holds the same bytes (left untouched, and
@@ -81,7 +83,7 @@ public:
 
 private:
     enum class State { open, committed, abandoned, kept };
-    friend bool write_atomic(const std::filesystem::path &, std::span<const uint8_t>);
+    friend bool write_atomic(const std::filesystem::path &, std::span<const uint8_t>, bool);
     friend bool move_atomic(const std::filesystem::path &, const std::filesystem::path &);
     void rename(const std::filesystem::path *source = nullptr);
     void undo(const std::filesystem::path *source) noexcept;

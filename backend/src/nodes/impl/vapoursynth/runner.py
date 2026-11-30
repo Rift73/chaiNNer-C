@@ -16,11 +16,11 @@ import re
 import signal
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import threading
+import time
+import uuid
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path
 from typing import Callable, Generator, Iterator, Sequence, TypeVar
 
@@ -32,34 +32,36 @@ from api import NodeAttributedError, NodeContext
 from ..colour_info import high_definition, pixel_layout
 from ..native_framework_images import planes_to_interleaved
 from ..owned_job import worker_child
+from . import vs_paths
 from .colour_props import PROPS, vs_pix_fmt
 from .script import BRIDGE_IMPORT, node_for_line
+from .vs_paths import (
+    _API3_NOTICE,
+    _NO_WINDOW,
+    STDERR_TAIL_LINES,
+    VSPathsError,
+    _inherited_env,
+    extra_plugin_env,
+    vs_python,
+)
 
 T = TypeVar("T")
 
-# How many of vspipe's last stderr lines an error message keeps.
-STDERR_TAIL_LINES = 20
 # How often a wait for vspipe checks for Stop.
 STOP_POLL_SECONDS = 0.05
-# How long a new vsview has to stay up before its window counts as opened.
-VIEWER_GRACE_SECONDS = 3
+# Upper bound for a newly launched viewer to acknowledge its command endpoint.
+VIEWER_START_SECONDS = 60
 # vsview's log beside its script, and how many of its last lines an error keeps.
 VIEWER_LOG = "vsview.log"
 VIEWER_LOG_LINES = 10
-# The pid and start time of the vsview opened for the script beside it.
+# The pid, creation time and private command endpoint of this script's viewer.
 VIEWER_PID = "vsview.pid"
-# Starts vsview and reloads it when its script is rewritten.
-VIEWER_LAUNCHER = Path(__file__).with_name("viewer.py")
+VIEWER_RELOAD_SECONDS = 120
 # The environment variables with which vsview (Qt) finds a window system on Linux.
 DISPLAY_VARIABLES = ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
 # The frame properties clip_props reads: the colour ones and the field order.
 FRAME_PROPS = (*(prop for prop, _ in PROPS.values()), "_FieldBased")
 
-# R81 says on every run that it refuses API 3 plugins, and vs-jetpack's extras install
-# one (bm3dcpu): the line says nothing about the script.
-_API3_NOTICE = re.compile(
-    r"^(\w+: )?Plugin .* uses API 3, which is no longer supported\.$"
-)
 _TRACEBACK_FILE = re.compile(r'^\s*File "(?P<file>.+)", line (?P<line>\d+), in ')
 # A plain hint added to a script error that contains the fragment (the wording of the
 # plugins and of vs-jetpack).
@@ -87,7 +89,6 @@ _ERROR_HINTS = (
     ("must be of FLOAT sample type", _FLOAT_ONLY),
 )
 _FPS = re.compile(r"^(\d+)/(\d+)")
-_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FRAME_WORKER_PY = Path(__file__).with_name("frame_worker.py")
 
 
@@ -103,113 +104,25 @@ class ClipInfo:
     format_name: str
 
 
-class VSScriptError(NodeAttributedError, RuntimeError):
+class VSScriptError(NodeAttributedError, VSPathsError):
     """A failed VapourSynth run. node_id is the node whose statement failed, when the
     traceback names one: the run reports the error on that node."""
 
 
-def vs_python() -> Path:
-    """The Python that runs VapourSynth's children (scan, vsview): this one."""
-    return Path(sys.executable)
-
-
 def vspipe() -> Path:
-    """vspipe of this Python's VapourSynth, by absolute path: a bare `vspipe` can
-    find another VapourSynth on PATH."""
-    spec = importlib.util.find_spec("vapoursynth")
-    if spec is None or not spec.submodule_search_locations:
-        raise VSScriptError(
-            "VapourSynth is not installed. Install the VapourSynth package in the"
-            " dependency manager."
-        )
-    name = "vspipe.exe" if sys.platform == "win32" else "vspipe"
-    return Path(spec.submodule_search_locations[0]) / name
-
-
-def _inherited_env() -> dict[str, str]:
-    env = dict(os.environ)
-    # The only way a child would load another VapourSynth's plugins.
-    env.pop("VAPOURSYNTH_EXTRA_PLUGIN_PATH", None)
-    return env
-
-
-@cache
-def _venv_appdata() -> str | None:
-    # vsscript reads its config from %APPDATA%\vapoursynth; a venv (development) needs
-    # one, kept inside the venv so nothing goes to the user's Roaming folder. A
-    # runtime's own Python is configured implicitly.
-    if sys.prefix == sys.base_prefix:
-        return None
-    appdata = Path(sys.prefix) / "vsconfig"
-    if not (appdata / "vapoursynth" / "vapoursynth.toml").is_file():
-        subprocess.run(
-            [str(vs_python()), "-I", "-B", "-m", "vapoursynth", "config"],
-            env={**_inherited_env(), "APPDATA": str(appdata)},
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=True,
-            creationflags=_NO_WINDOW,
-        )
-    return str(appdata)
-
-
-def _libpython() -> Path:
-    """This Python's shared libpython, which vsscript loads to run a script."""
-    name = sysconfig.get_config_var("INSTSONAME")
-    folders = (
-        Path(sys.base_prefix) / "lib",
-        Path(sys.base_prefix) / "lib64",
-        Path(sysconfig.get_config_var("LIBDIR") or "."),
-    )
-    for folder in folders:
-        if name and (folder / name).is_file():
-            return folder / name
-    raise VSScriptError(
-        "VapourSynth needs a Python with a shared libpython, and this one has none."
-    )
-
-
-@cache
-def vsscript_config_home() -> str:
-    # On Linux vsscript reads $XDG_CONFIG_HOME/vapoursynth/vapoursynth.toml, whatever
-    # the Python: a line per libvsscript.so (by its real path) with the executable and
-    # the libpython to load and the executable's modification time, which must all be
-    # right. `vapoursynth config` writes the line, but cannot find the libpython of a
-    # Python whose sysconfig names the machine that built it, and takes the path of a
-    # library reached through a link as it is. So the line is written here, in a folder
-    # inside the runtime (nothing goes to the user's config), and kept current for a
-    # runtime that was moved or whose Python was replaced.
-    library = os.path.realpath(vspipe().parent / "libvsscript.so")
-    key = library.replace("/lib64/", "/lib/")
-    mtime = int(os.stat(sys.executable).st_mtime)
-    values = [sys.executable, str(_libpython()), str(mtime)]
-    quoted = [json.dumps(text, ensure_ascii=False) for text in (key, *values)]
-    line = f"{quoted[0]} = [{','.join(quoted[1:])}]\n"
-    home = Path(sys.prefix) / "vsconfig"
-    config = home / "vapoursynth" / "vapoursynth.toml"
-    if not config.is_file() or config.read_text(encoding="utf-8") != line:
-        config.parent.mkdir(parents=True, exist_ok=True)
-        handle, name = tempfile.mkstemp(dir=config.parent, suffix=".tmp")
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as file:
-                file.write(line)
-            os.replace(name, config)
-        except BaseException:
-            Path(name).unlink(missing_ok=True)
-            raise
-    return str(home)
+    """vs_paths.vspipe, whose failure is reported on the node that ran."""
+    try:
+        return vs_paths.vspipe()
+    except VSPathsError as error:
+        raise VSScriptError(str(error)) from error
 
 
 def vs_env() -> dict[str, str]:
-    """The environment of every VapourSynth child process."""
-    env = _inherited_env()
-    if sys.platform.startswith("linux"):
-        env["XDG_CONFIG_HOME"] = vsscript_config_home()
-    else:
-        appdata = _venv_appdata()
-        if appdata is not None:
-            env["APPDATA"] = appdata
-    return env
+    """vs_paths.vs_env, whose failure is reported on the node that ran."""
+    try:
+        return vs_paths.vs_env()
+    except VSPathsError as error:
+        raise VSScriptError(str(error)) from error
 
 
 def script_error(
@@ -830,13 +743,14 @@ _viewers_lock = threading.Lock()
 # vsview's own process group (session elsewhere): the window stays open after the run
 # and gets none of the worker's console signals.
 _NEW_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+_BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0)
 
 
 def _open_viewer(script: Path, title: str) -> subprocess.Popen[bytes]:
-    if importlib.util.find_spec("vsview") is None:
+    if importlib.util.find_spec("vsview_ipc") is None:
         raise VSScriptError(
-            "vsview is not installed. Install the vsview package in the dependency"
-            " manager."
+            "Preview Clips needs the chaiNNer build of vsview. Install or update the"
+            " VapourSynth package in the dependency manager."
         )
     on_linux = sys.platform.startswith("linux")
     # A QT_QPA_PLATFORM names the platform (offscreen, say) whatever the display.
@@ -846,33 +760,70 @@ def _open_viewer(script: Path, title: str) -> subprocess.Popen[bytes]:
             " set."
         )
     # vsview's output goes to a log beside the script.
+    token = uuid.uuid4().hex
+    command = [
+        str(vs_python()),
+        "-P",
+        "-m",
+        "vsview",
+        str(script),
+        f"--chainner-session={token}",
+        f"--chainner-title={title}",
+    ]
+    if sys.platform == "win32" and os.environ.get("CHAINNER_VSVIEW_BRIDGE") == "1":
+        command.append("--chainner-embed")
     log_path = script.parent / VIEWER_LOG
     with open(log_path, "wb") as log:
-        viewer = subprocess.Popen(
-            # -P: the launcher's folder stays off sys.path (its modules are no packages).
-            [str(vs_python()), "-P", str(VIEWER_LAUNCHER), str(script), title],
-            cwd=script.parent,
-            # It runs the script in its own process, which needs no vsscript
-            # configuration: on Linux its Qt and its settings keep the user's config
-            # folder.
-            env=_inherited_env() if on_linux else vs_env(),
-            stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            creationflags=_NO_WINDOW | _NEW_GROUP,
-            start_new_session=True,
+
+        def start(flags: int) -> subprocess.Popen[bytes]:
+            return subprocess.Popen(
+                command,
+                cwd=script.parent,
+                # Linux keeps the user's Qt and VSView settings folder.
+                env={**_inherited_env(), **extra_plugin_env()}
+                if on_linux
+                else vs_env(),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                creationflags=flags,
+                start_new_session=True,
+            )
+
+        flags = _NO_WINDOW | _NEW_GROUP
+        detach_from_editor = (
+            _BREAKAWAY if os.environ.get("CHAINNER_VSVIEW_BRIDGE") == "1" else 0
         )
-    # A vsview that cannot start ends within a second or two: Qt without a window (on
-    # Linux no X11 or Wayland connection, libxcb-cursor0 missing), a failed import.
+        try:
+            # The native app owns a kill-on-close job for its backend. VSView is
+            # the detached exception and must survive that job closing.
+            viewer = start(flags | detach_from_editor)
+        except PermissionError:
+            if not detach_from_editor:
+                raise
+            # A job supplied by an external launcher may disallow breakaway.
+            log.write(b"Could not detach vsview from the enclosing Windows job.\n")
+            log.flush()
+            viewer = start(flags)
     try:
-        returncode = viewer.wait(VIEWER_GRACE_SECONDS)
-    except subprocess.TimeoutExpired:
-        # Not reaped yet, so the pid still names it.
-        started = psutil.Process(viewer.pid).create_time()
-        (script.parent / VIEWER_PID).write_text(
-            f"{viewer.pid} {started!r}", encoding="utf-8"
-        )
-        return viewer
+        ready = _wait_viewer_ready(viewer, token)
+        if ready:
+            started = psutil.Process(viewer.pid).create_time()
+            record = script.parent / VIEWER_PID
+            tmp = record.with_name(f"{VIEWER_PID}.{token}.tmp")
+            try:
+                tmp.write_text(f"{viewer.pid} {started!r} {token}", encoding="utf-8")
+                tmp.replace(record)
+            finally:
+                tmp.unlink(missing_ok=True)
+            return viewer
+    except Exception:
+        # The launching worker owns this child until it publishes the session.
+        if viewer.poll() is None:
+            viewer.kill()
+        viewer.wait()
+        raise
+    returncode = viewer.returncode
     log_lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
     hint = (
         " On Linux Qt needs a graphical session and libxcb-cursor0." if on_linux else ""
@@ -883,27 +834,115 @@ def _open_viewer(script: Path, title: str) -> subprocess.Popen[bytes]:
     )
 
 
-def _earlier_viewer(script: Path) -> bool:
-    """Whether the vsview of `script` that an earlier worker opened still runs (vsview
-    outlives a worker restart and chaiNNer-C itself). VIEWER_PID beside the script names
-    it by pid and start time, so a process that took the pid later does not count. On
-    Linux the start time moves with the clock (a step, a resume): a second's slack."""
+def _wait_viewer_ready(viewer: subprocess.Popen[bytes], token: str) -> bool:
+    from vsview_ipc import request
+
+    deadline = time.monotonic() + VIEWER_START_SECONDS
+    while viewer.poll() is None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise VSScriptError(
+                "Timed out waiting for the new vsview window to acknowledge startup."
+            )
+        try:
+            reply = request(
+                token, "ready", "", timeout_ms=max(1, int(remaining * 1000))
+            )
+        except ConnectionError:
+            # The child imports Qt before it can listen. An early crash wakes wait immediately.
+            try:
+                viewer.wait(min(0.05, remaining))
+            except subprocess.TimeoutExpired:
+                continue
+        except OSError as error:
+            if viewer.poll() is None:
+                raise VSScriptError(
+                    f"vsview did not acknowledge startup: {error}"
+                ) from error
+        else:
+            if reply["status"] != "done":
+                raise VSScriptError(
+                    f"vsview did not acknowledge startup: {reply['message']}"
+                )
+            return True
+    return False
+
+
+def _viewer_session(script: Path) -> str | None:
+    """Recover a live viewer across worker restarts without trusting a reused PID."""
     try:
-        pid, started = (script.parent / VIEWER_PID).read_text(encoding="utf-8").split()
-        return abs(psutil.Process(int(pid)).create_time() - float(started)) < 1
-    except (OSError, ValueError, psutil.Error):
-        # No such file, or no such process: the window was closed.
-        return False
+        parts = (script.parent / VIEWER_PID).read_text(encoding="utf-8").split()
+    except FileNotFoundError:
+        return None
+    if len(parts) not in (2, 3):
+        raise VSScriptError(
+            "The vsview session record is incomplete. Close the viewer and clear vsview.pid."
+        )
+    try:
+        pid, started = int(parts[0]), float(parts[1])
+        if abs(psutil.Process(pid).create_time() - started) >= 1:
+            return None
+    except psutil.NoSuchProcess:
+        return None
+    except (ValueError, psutil.Error) as error:
+        raise VSScriptError(
+            f"Could not identify the recorded vsview: {error}"
+        ) from error
+    if len(parts) == 2 or re.fullmatch(r"[0-9a-f]{32}", parts[2]) is None:
+        raise VSScriptError(
+            "Close the previous vsview window and Run again to start a managed viewer."
+        )
+    return parts[2]
+
+
+def _reload_preview(session: str, title: str) -> None:
+    # This wheel module can run in the backend without importing VapourSynth.
+    try:
+        from vsview_ipc import request
+    except ImportError as error:
+        raise VSScriptError(
+            "Install the bundled vsview fork in the dependency manager."
+        ) from error
+    deadline = time.monotonic() + VIEWER_RELOAD_SECONDS
+    connect_deadline = time.monotonic() + 5
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            reply = request(session, "reload", title, max(1, int(remaining * 1000)))
+        except ConnectionError as error:
+            # A freshly launched window can still be opening its command endpoint.
+            if time.monotonic() >= connect_deadline:
+                raise VSScriptError(
+                    f"Cannot reach the existing vsview window: {error}"
+                ) from error
+        except (OSError, ValueError) as error:
+            raise VSScriptError(
+                f"vsview did not acknowledge the reload: {error}"
+            ) from error
+        else:
+            if reply["status"] == "done":
+                return
+            if reply["status"] == "error":
+                raise VSScriptError(
+                    f"vsview could not reload the script: {reply['message']}"
+                )
+        time.sleep(min(0.2, remaining))
+    raise VSScriptError(
+        "vsview stayed busy. Finish the active operation and Run again."
+    )
 
 
 def launch_preview(script: Path, key: str, title: str) -> None:
-    """Shows `script` in vsview, one window per key: while the key's window is open, it
-    stays and reloads the rewritten script, also one that an earlier worker opened;
-    once closed, a new one opens, titled `title`."""
+    """Open one detached viewer per script, or ask its existing window to reload."""
     with _viewers_lock:
         viewer = _viewers.get(key)
-        if viewer is not None and viewer.poll() is None:
+        if viewer is not None and viewer.poll() is not None:
+            del _viewers[key]
+        session = _viewer_session(script)
+        if session is None:
+            if key in _viewers:
+                raise VSScriptError(
+                    "The live vsview window lost its session record. Close it and Run again."
+                )
+            _viewers[key] = _open_viewer(script, title)
             return
-        if viewer is None and _earlier_viewer(script):
-            return
-        _viewers[key] = _open_viewer(script, title)
+    _reload_preview(session, title)

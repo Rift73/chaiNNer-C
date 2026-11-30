@@ -25,6 +25,31 @@
             "unableToProcessNodes": "无法处理后端节点。"
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "你正在编辑运行中的链。更改不会影响当前运行。",
+        "modifiedWhilePaused": "你正在编辑已暂停的链。更改不会影响恢复后的本次运行。",
+        "noEffectiveNodes": "没有产生效果的节点。请尝试查看或输出图像/文件。",
+        "allNodesDisabled": "所有节点均已禁用。没有可运行的节点。",
+        "noNodes": "没有可运行的节点。",
+        "invalidNodes": "编辑器中存在无效节点。请在运行前修复它们。",
+        "previousStillRunning": "无法启动，因为上一个执行器仍在运行。",
+        "unexpectedErrorDetail": "发生意外错误：{{error}}",
+        "unexpectedError": "发生意外错误。"
+    },
+    "chain": {
+        "opensOnceLoaded": "chaiNNer 加载完所有节点后将打开 {{path}}。",
+        "fileInvalidConnectionsTitle": "文件包含无效连接",
+        "fileInvalidConnections": "您尝试打开的文件包含 {{count}} 个与节点不匹配的连接：节点上不存在的输入或输出、同一输入的第二个连接，或循环。文件将在不含这些连接的情况下加载，并标记为未保存，因此保存后会将它们从文件中移除。",
+        "fileInvalidNodesTitle": "文件包含无效节点",
+        "fileInvalidNodes": "您尝试打开的文件包含 {{count}} 个在您的系统上不可用的节点：\n\n{{nodes}}\n\n请检查依赖管理器，看看是否缺少依赖；来自其他版本 chaiNNer 的节点在此处可能不存在。文件将在不含这些节点的情况下加载，并标记为未保存，因此保存后会将它们从文件中移除。",
+        "unableToOpenFile": "无法打开文件 {{path}}\n\n{{error}}",
+        "unavailableNodesTitle": "链包含不可用的节点",
+        "unavailableNodes": "该链包含 {{count}} 个目前在您的系统上不可用的节点：\n\n{{nodes}}\n\n请检查依赖管理器，看看是否缺少依赖。该链现已不含这些节点，并标记为未保存，因此保存后会将它们从文件中移除。",
+        "invalidConnectionsTitle": "链包含无效连接",
+        "invalidConnections": "该链包含 {{count}} 个现在与节点不匹配的连接（节点已不再拥有的输入或输出）。该链现已不含这些连接，并标记为未保存，因此保存后会将它们从文件中移除。",
+        "clipboardInvalidNodesTitle": "剪贴板包含无效节点",
+        "clipboardInvalidNodes": "复制的链包含 {{count}} 个在您的系统上不可用的节点：\n\n{{nodes}}\n\n请检查依赖管理器，看看是否缺少依赖；来自其他版本 chaiNNer 的节点在此处可能不存在。该链已在不含这些节点的情况下粘贴。"
+    },
     "header": {
         "alpha": "Alpha",
         "pause": "暂停",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "在 GitHub 上查看发行版",
         "downloadFromWebsite": "从 chaiNNer.app 下载",
         "ignoreUpdate": "忽略更新",
-        "viewUpdate": "查看更新"
+        "viewUpdate": "查看更新",
+        "checkForUpdates": "检查更新",
+        "upToDate": "已是最新版本：chaiNNer-C v{{version}}。",
+        "developmentBuildUpdates": "这是开发版本：只有更新的版本才算作更新。",
+        "couldNotCheckForUpdates": "无法检查更新：{{error}}",
+        "updateAvailableOpenRelease": "有可用更新：{{version}}。是否打开其发布页面？",
+        "ignoreRelease": "不再提示此版本",
+        "openReleasePage": "打开发布页面",
+        "updateAvailableInstall": "有可用更新：{{version}}。立即更新将下载并安装它，然后 chaiNNer-C 会重新启动；您的设置和已安装的包会保留。",
+        "updateDownloading": "正在下载 {{version}}：{{percentage}} %。随后 chaiNNer-C 会关闭、安装并重新启动。",
+        "updateNow": "立即更新",
+        "updateFailedTitle": "更新未安装",
+        "updateFailed": "无法更新：{{error}}",
+        "updateInstalledTitle": "已更新",
+        "updateInstalled": "chaiNNer-C 已更新到 {{release}}。",
+        "updateInstallFailed": "无法安装到 {{release}} 的更新：{{message}} 其 zip 文件保存在 {{zip}}。",
+        "updateResultUnreadableTitle": "未读取到更新结果",
+        "updateResultUnreadable": "无法读取上次更新的结果。原因见 {{folder}} 中的日志。"
     },
     "inputs": {
         "copyInputOverrideId": "复制输入覆盖ID",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "复制完整目录路径",
             "openInFileExplorer": "在文件资源管理器中打开",
             "selectDirectory": "选择目录...",
-            "clickToSelect": "点击选择..."
+            "clickToSelect": "点击选择...",
+            "onlyOneDirectory": "{{label}} 只接受一个目录。",
+            "dropDirectory": "请将目录而不是文件拖放到 {{label}} 上。"
         },
         "extractValueIntoNode": "将值提取到节点",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "十六进制"
+        },
+        "videoSeek": {
+            "firstFrame": "第一帧 (Home)",
+            "frameBack": "上一帧 (Left)",
+            "frameForward": "下一帧 (Right)",
+            "in": "设置起点",
+            "lastFrame": "最后一帧 (End)",
+            "loopRunsAllItems": "此处“运行此帧”已关闭：没有进度条的循环源（例如加载图像）也会向此查看器输出。",
+            "out": "设置终点",
+            "runThisFrame": "运行此帧",
+            "secondBack": "后退 1 秒 (Shift+Left)",
+            "secondForward": "前进 1 秒 (Shift+Right)",
+            "setIn": "从此处开始帧范围",
+            "setOut": "在此处结束帧范围",
+            "tenBack": "后退 10 帧 (Shift+Left)",
+            "tenForward": "前进 10 帧 (Shift+Right)",
+            "waitingForVideo": "节点读取视频后，进度条才可使用。",
+            "waitingForVideos": "此节点之前的节点读取视频后，进度条才可使用。"
+        },
+        "dropdown": {
+            "search": "搜索...",
+            "noMatchingOptions": "没有匹配的选项。"
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "背景：黑色",
+            "backgroundTheme": "背景：主题颜色",
+            "backgroundWhite": "背景：白色",
+            "close": "关闭 (Esc)",
+            "compareA": "分割线左侧的图像 (A)",
+            "compareB": "分割线右侧的图像 (B)",
+            "fit": "适应窗口（双击）",
+            "fullscreen": "全屏 (F)",
             "imageNotAvailable": "图像不可用。",
-            "imagePreviewFailed": "图像预览加载失败，可能是不支持的文件类型。"
+            "imagePreviewFailed": "图像预览加载失败，可能是不支持的文件类型。",
+            "maximize": "最大化",
+            "realSize": "实际大小",
+            "split": "在 A 和 B 之间分割",
+            "swap": "交换 A 和 B",
+            "zoomOfPreview": "{{percent}} %（预览 {{width}} px）"
         },
         "model": {
             "modelNotAvailable": "模型数据不可用。"
@@ -188,8 +267,14 @@
         "checkingPython": "正在检查系统环境中的有效 Python...",
         "downloadingPython": "正在下载集成 Python...",
         "extractingPython": "正在解压下载的文件...",
+        "waitingForPython": "正在等待另一个 chaiNNer-C 完成 Python 的安装...",
         "loading": "加载中...",
-        "startingBackend": "正在启动后端进程..."
+        "startingBackend": "正在启动后端进程...",
+        "proxyHint": "下载使用系统的代理设置；如果设置了 HTTPS_PROXY，则使用它。",
+        "errorLabel": "错误：",
+        "installFailedTitle": "无法更新包",
+        "installFailed": "无法安装 {{packages}}，因此 chaiNNer 将使用旧版本运行：需要新版本的模型（例如 RSR）将无法加载。下次启动时会重试。",
+        "installProxyHint": "需要联网；必须在 HTTPS_PROXY 中设置代理。"
     },
     "typeTags": {
         "optional": "可选"
@@ -213,7 +298,8 @@
         "eta": "预计时间：",
         "outdated": "过时",
         "paused": "已暂停",
-        "finished": "已完成"
+        "finished": "已完成",
+        "onlyOneFile": "{{label}} 只接受一个文件。"
     },
     "timer": {
         "executionTook": "执行大约花费了 {{duration}}。"
@@ -235,6 +321,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -299,6 +386,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "有 {{count}} 个包的依赖有可用更新。",
+        "failedToInstall": "安装 {{name}} 失败",
+        "failedToUninstall": "卸载 {{name}} 失败"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "将 VapourSynth 插件 (.dll)、Python 脚本 (.py)、压缩包 (.zip、.7z、.rar) 或您自己的文件夹作为一个包添加：选择它，或将其拖放到此窗口上。它会先被检查并试加载；然后与从库中安装时一样，由您选择其函数的放置位置。",
+            "pick": "选择文件...",
+            "pickFolder": "添加文件夹...",
+            "pickFolderTitle": "将文件夹作为一个包添加",
+            "pickTitle": "添加插件、脚本或压缩包",
+            "refused": "不是插件 (.dll)、脚本 (.py)、压缩包或文件夹：{{files}}",
+            "types": {
+                "all": "插件、脚本和压缩包",
+                "archive": "压缩包",
+                "plugin": "VapourSynth 插件",
+                "script": "Python 脚本"
+            }
+        },
+        "backend": {
+            "starting": "后端正在启动。就绪后将加载目录。",
+            "waiting": "正在等待后端..."
+        },
+        "card": {
+            "cannotRun": "无法运行",
+            "install": "安装",
+            "installed": "已安装",
+            "modified": "已安装（已更改）",
+            "provided": "已内置",
+            "update": "更新",
+            "versions": "已安装 {{installed}}，可用 {{latest}}"
+        },
+        "details": {
+            "category": "类别",
+            "favourite": "收藏",
+            "goesTo": "放置到",
+            "goesToLater": "下载后由您选择节点。",
+            "goesToSuggested": "{{node}}（建议；下载后由您选择）",
+            "loading": "正在加载目录。",
+            "needs": "需要",
+            "needsNothing": "无其他需求",
+            "noCatalog": "无法加载目录。",
+            "none": "没有匹配的滤镜。",
+            "version": "版本",
+            "website": "打开网站",
+            "websiteFailed": "无法打开 {{url}}（错误 {{code}}）。"
+        },
+        "errors": {
+            "already_provided": "chaiNNer-C 已内置此插件。",
+            "bad_layout": "无法读取节点布局文件。",
+            "bad_record": "已安装滤镜的记录已损坏。",
+            "bad_reply": "无法读取后端的回复。",
+            "busy": "另一个滤镜库任务正在运行。请等待其结束。",
+            "busy_recovery": "正在撤销未完成的安装。请重新启动 chaiNNer-C 以完成。",
+            "busy_run": "有链正在运行。请停止它或等待其结束，然后重试。",
+            "cancelled": "安装已取消。",
+            "download_failed": "下载失败。",
+            "extract_failed": "无法解压下载的文件。",
+            "forbidden": "滤镜库拒绝了该请求：它并非来自 chaiNNer-C。",
+            "hash_mismatch": "下载的文件与目录中的校验和不匹配，因此未安装。",
+            "in_use": "有文件正被其他程序使用。请关闭预览后重试。",
+            "load_failed": "VapourSynth 无法加载该插件。",
+            "name_taken": "已存在同名节点。",
+            "notReady": "后端尚未就绪，或另一个任务正在运行。",
+            "stale_layout": "节点布局在此期间已更改。请重新打开库并重复此步骤。",
+            "transport": "无法连接到后端。",
+            "unknown": "后端报告了一个错误。",
+            "unsupported": "此包无法在该 VapourSynth 上运行。"
+        },
+        "job": {
+            "cancel": "正在取消...",
+            "catalog": "正在加载目录...",
+            "commit": "正在安装；节点列表将重新加载...",
+            "discard": "正在丢弃下载...",
+            "layout": "正在加载节点布局...",
+            "remove": "正在移除...",
+            "setLayout": "正在保存节点布局...",
+            "stage": "正在下载、检查并试加载...",
+            "update": "正在下载、检查并试加载更新..."
+        },
+        "manage": {
+            "chainUses": "打开的链使用了 {{functions}}：保存后请检查这些节点。",
+            "confirmDelete": "删除节点 {{name}}？",
+            "confirmDeleteEntries": "删除节点 {{name}}？其条目（{{others}}）将回到 chaiNNer-C 原本放置它们的节点中。",
+            "confirmHide": "打开的链使用了 {{name}}。隐藏后，它将不再显示在节点的“方法”列表中。",
+            "confirmMove": "打开的链使用了 {{name}}。移动后，其所在节点将不再提供它。",
+            "confirmRemove": "移除滤镜包 {{name}}？",
+            "confirmRemoveOthers": "移除滤镜包 {{name}}？以下条目将随之移除：{{others}}。",
+            "continue": "继续",
+            "create": "创建",
+            "deleteNode": "删除节点",
+            "fromPackage": "来自 {{package}}",
+            "hidden": "已隐藏",
+            "hide": "隐藏",
+            "loading": "正在加载节点布局。",
+            "moveTo": "移动到...",
+            "newNode": "新建节点",
+            "newNodeName": "新节点的名称：",
+            "removeFilter": "移除滤镜",
+            "rename": "重命名",
+            "renameEntry": "重命名条目",
+            "renameEntryName": "在节点“方法”列表中的名称（留空：默认名称）：",
+            "renameNode": "重命名节点",
+            "renameNodeName": "节点的新名称：",
+            "saved": "已保存。节点列表已重新加载。",
+            "search": "按名称或函数 ID 搜索条目",
+            "searchResults": "匹配的条目",
+            "show": "显示",
+            "toAnyFunction": "滤镜移至 Any Function",
+            "yours": "自定义"
+        },
+        "nodeSearch": {
+            "addFilter": "添加滤镜...",
+            "available": "可安装"
+        },
+        "place": {
+            "done": "已安装：{{packages}}。",
+            "hide": "隐藏",
+            "install": "安装",
+            "keepsPlace": "已放置：保留其节点、名称和可见性。",
+            "needsName": "请输入包含字母或数字的名称。",
+            "newNode": "新建节点...",
+            "newNodeName": "新节点的名称",
+            "reserved": "已有内置节点使用此名称。",
+            "summary": "{{packages}}：找到 {{count}} 个函数",
+            "taken": "已有其他节点使用此名称。",
+            "title": "放置到哪里？"
+        },
+        "reasons": {
+            "api3": "为较旧的 VapourSynth 构建",
+            "api_too_new": "为较新的 VapourSynth 构建",
+            "crashed": "加载时崩溃",
+            "no_build": "没有适用于此系统的构建",
+            "no_plugin": "不含插件",
+            "not_a_plugin": "不是 VapourSynth 插件",
+            "other": "无法在此运行（{{reason}}）",
+            "provided": "chaiNNer-C 已内置",
+            "timeout": "加载耗时过长",
+            "unknown": "无法在此 VapourSynth 上运行"
+        },
+        "remove": {
+            "button": "移除",
+            "confirm": "移除",
+            "done": "已移除：{{packages}}。",
+            "neededBy": "无法移除",
+            "neededByText": "{{packages}} 需要它。请先移除这些包。",
+            "question": "移除 {{packages}}？其节点的函数将被移除，使用它们的链会将其显示为缺失。",
+            "unusedDependencies": "同时移除仅它需要的内容：{{packages}}"
+        },
+        "retry": "重试",
+        "search": "按名称、类别或功能搜索",
+        "shelves": {
+            "all": "全部",
+            "favourites": "收藏",
+            "installed": "已安装",
+            "recent": "最近",
+            "uncategorised": "其他"
+        },
+        "stage": {
+            "error": "需要处理",
+            "leftOut": "不返回剪辑的函数将被排除",
+            "missingRequirement": "需要 {{requirement}}，但尚未安装"
+        },
+        "title": "滤镜库",
+        "views": {
+            "addFile": "添加文件",
+            "library": "库",
+            "manage": "管理"
         }
     },
     "note": {
@@ -340,8 +596,10 @@
         "unlock": "解锁",
         "lock": "锁定",
         "refreshPreview": "刷新预览",
+        "previewClip": "预览",
         "delete": "删除",
-        "openDocumentation": "打开文档"
+        "openDocumentation": "打开文档",
+        "clear": "清除"
     },
     "nodesMenu": {
         "copy": "复制",
@@ -377,7 +635,9 @@
             "typeIs": "<name>{{name}}</name> 是 {{type}}。",
             "typeIsNot": "<name>{{name}}</name> 不是 {{type}}。",
             "typeIsOfType": "<name>{{name}}</name> 的类型为 <type/>。",
-            "typeIsNotOfType": "<name>{{name}}</name> 的类型不为 <type/>。"
+            "typeIsNotOfType": "<name>{{name}}</name> 的类型不为 <type/>。",
+            "iteratedBy": "<name>{{name}}</name> 由 <name>{{source}}</name> 迭代。",
+            "notIteratedBy": "<name>{{name}}</name> 不由 <name>{{source}}</name> 迭代。"
         },
         "nodeDocs": {
             "optional": "可选",
@@ -397,5 +657,60 @@
         "nodesList": {
             "noNodesFound": "未找到节点"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "意外错误",
+        "unexpectedError": "Python 后端遇到意外错误。chaiNNer 现在将退出。错误：{{error}}",
+        "exitCode": "退出代码 {{code}}",
+        "signal": "信号 {{signal}}",
+        "lastOutput": "其最后的输出：",
+        "unableToStart": "无法启动后端",
+        "stoppedWhileStarting": "chaiNNer 启动时 Python 后端已停止（{{status}}）。chaiNNer 现在将退出。",
+        "fullLog": "完整日志位于 {{folder}}。"
+    },
+    "menu": {
+        "developmentBuild": "（开发版本）",
+        "checkForUpdates": "检查更新...",
+        "file": "文件",
+        "new": "新建",
+        "open": "打开...",
+        "openRecent": "打开最近的文件",
+        "noRecentEntries": "无条目",
+        "clearRecent": "清除最近打开的文件",
+        "save": "保存",
+        "saveAs": "另存为...",
+        "exportForSharing": "导出以供分享",
+        "exportViewportPng": "将视口导出为 PNG",
+        "exportViewportClipboard": "将视口导出到剪贴板",
+        "filterLibrary": "滤镜库...",
+        "exit": "退出",
+        "edit": "编辑",
+        "undo": "撤销",
+        "redo": "重做",
+        "cut": "剪切",
+        "duplicateWithConnections": "连同连接一起复制",
+        "formatChain": "整理链",
+        "view": "视图",
+        "reload": "重新加载",
+        "forceReload": "强制重新加载",
+        "actualSize": "实际大小",
+        "zoomIn": "放大",
+        "zoomOut": "缩小",
+        "toggleFullScreen": "切换全屏",
+        "help": "帮助",
+        "openHomepage": "打开 chaiNNer 主页",
+        "openGitHub": "打开 chaiNNer 的 GitHub 页面",
+        "joinDiscord": "加入 chaiNNer 的 Discord 服务器",
+        "about": "关于 chaiNNer",
+        "releaseNotes": "发行说明",
+        "collectSystemInformation": "收集系统信息",
+        "reportIssue": "报告错误或功能请求",
+        "previewFitImage": "适应图像",
+        "previewActualPixels": "实际像素 (1:1)",
+        "previewCycleBackdrop": "切换背景",
+        "previewAutoFollow": "自动跟随输出",
+        "previewOutput": "输出 #{{id}}",
+        "previewClear": "清除预览",
+        "previewHide": "隐藏预览窗格"
     }
 }

@@ -114,6 +114,7 @@ if TYPE_CHECKING:
     from events import Event
     from nodes.properties.inputs.numpy_inputs import ImageInput
     from nodes.properties.outputs.numpy_outputs import ImageOutput, LargeImageOutput
+    from preview_store import PreviewRunSession
     from process import _SplitIterator
 
 EXECUTOR_VARIABLE = "CHAINNER_C_EXECUTOR"
@@ -554,11 +555,13 @@ class _Hooks:
         chain: Chain,
         native: set[int],
         preview_sizes: Sequence[int],
+        preview_session: PreviewRunSession | None = None,
     ) -> None:
         self.executor_id = executor_id
         self.nodes = nodes
         # compute_broadcast's preview_sizes (a seek request's previewSizes).
         self.preview_sizes = preview_sizes
+        self.preview_session = preview_session
         # compute_broadcast's kept broadcasts of the generators' partial outputs, by node
         # position, for the run (the engine's cell holds those outputs until it ends).
         self.kept_broadcasts: dict[int, KeptBroadcasts] = {}
@@ -723,8 +726,12 @@ class _Hooks:
             outputs,
             node.data.outputs,
             self.preview_sizes,
-            self.kept_broadcasts.setdefault(index, {}) if partial else None,
-            partial,
+            self.kept_broadcasts.setdefault(index, {})
+            if partial and self.preview_session is None
+            else None,
+            partial if self.preview_session is None else (),
+            node_id=node.id,
+            preview_session=self.preview_session,
         )
         data: dict[OutputId, BroadcastData | None] = {}
         types: dict[OutputId, navi.ExpressionJson | None] = {}
@@ -750,7 +757,7 @@ class _Hooks:
             "sequenceTypes": sequence_types,
         }
         # A reduced run's (a seek's): the views' widths its previews were made for.
-        if self.preview_sizes:
+        if self.preview_sizes and self.preview_session is None:
             event_data["previewSizes"] = list(self.preview_sizes)
         return {"event": "node-broadcast", "data": event_data}
 
@@ -1190,18 +1197,24 @@ def _image_input(node_input: object) -> tuple[list[int] | None, bool] | None:
     return image.channels, image.allow_colors
 
 
-def _image_output(output: object) -> tuple[int, bool, bool, bool] | None:
+def _image_output(
+    output: object, *, lazy_large: bool = False
+) -> tuple[int, bool, bool, bool] | None:
     """(channels or 0, assume_normalized, large, full_size) of an output whose enforce and broadcast the engine
     performs for images: an ImageOutput or LargeImageOutput itself (large: LargeImageOutput, whose broadcast has
-    previews; full_size: its LargeImageOutput.full_size)."""
+    previews; full_size: its LargeImageOutput.full_size). When lazy_large is True (handle-v1 opt-in), LargeImageOutput
+    returns None so native execution stays active while LargeImageOutput skips eager native preview encoding and
+    delivers the enforced ndarray to _Hooks.broadcast."""
     module = sys.modules.get("nodes.properties.outputs.numpy_outputs")
     if module is None or type(output) not in (
         module.ImageOutput,
         module.LargeImageOutput,
     ):
         return None
-    image = cast("ImageOutput", output)
     large = type(output) is module.LargeImageOutput
+    if lazy_large and large:
+        return None
+    image = cast("ImageOutput", output)
     return (
         image.channels or 0,
         image.assume_normalized,
@@ -1220,6 +1233,8 @@ def build_plan(
     warn: Callable[[str], None],
     progress_sender: Callable[[NodeId], Callable[[float], None]],
     preview_sizes: Sequence[int] = (),
+    *,
+    lazy_large_previews: bool = False,
 ) -> tuple[dict[str, object], list[Node], list[_EngineContext], InputMap]:
     """The engine's plan of an optimized chain (nodes, groups, sinks) with every node's context; preview_sizes: the
     widths of the views that show its large images (cn::image_preview::previews's sizes)."""
@@ -1227,7 +1242,15 @@ def build_plan(
     positions = {node.id: index for index, node in enumerate(nodes)}
     inputs = InputMap.from_chain(chain)
     strategies = get_cache_strategies(chain)
-    native_ids = set(graph().native_schema_ids())
+    native_module = graph()
+    native_ids = set(native_module.native_schema_ids())
+    # New _chainner_graph supports keeping OutputPlan.image/.large intact (native enforce
+    # and iterated broadcast throttling) while bypassing only eager C++ preview encoding.
+    # Older binaries fall back to omitting LargeImageOutput from image_outputs.
+    native_lazy_previews = lazy_large_previews and bool(
+        getattr(native_module, "supports_lazy_large_previews", False)
+    )
+    fallback_omit_large = lazy_large_previews and not native_lazy_previews
     contexts: list[_EngineContext] = []
     node_plans: list[dict[str, object]] = []
     for node in nodes:
@@ -1326,7 +1349,10 @@ def build_plan(
                     sort_keys=True,
                     default=str,
                 ),
-                "image_outputs": [_image_output(o) for o in data.outputs],
+                "image_outputs": [
+                    _image_output(o, lazy_large=fallback_omit_large)
+                    for o in data.outputs
+                ],
                 "output_ids": [o.id for o in data.outputs],
                 "settings": options.get_package_settings_json(package_id),
                 "precached": None
@@ -1405,6 +1431,8 @@ def build_plan(
         "preview_interval": PREVIEW_INTERVAL,
         "storage_dir": storage_dir,
     }
+    if native_lazy_previews:
+        plan["lazy_large_previews"] = True
     return plan, nodes, contexts, inputs
 
 
@@ -1425,6 +1453,7 @@ class NativeExecutor:
         pool: object = None,
         pool_size: int | None = None,
         preview_sizes: Sequence[int] = (),
+        preview_session: PreviewRunSession | None = None,
     ) -> None:
         self.id = id
         self.chain = chain
@@ -1444,6 +1473,7 @@ class NativeExecutor:
             run_warning(loop, queue),
             functools.partial(run_progress, loop, queue),
             preview_sizes,
+            lazy_large_previews=preview_session is not None,
         )
         self.__nodes = nodes
         self.__hooks = _Hooks(
@@ -1462,6 +1492,7 @@ class NativeExecutor:
                 if node_plan["native"]
             },
             preview_sizes,
+            preview_session=preview_session,
         )
         # The Result Cache settings, before the engine reads its plan (whether the memo is on): a smaller size trims
         # the memo, off empties it; CHAINNER_C_MEMO_BUDGET_MIB wins over both.

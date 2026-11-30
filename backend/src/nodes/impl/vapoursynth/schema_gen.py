@@ -15,8 +15,9 @@ option's description), followed by a line naming the Python parameter and its de
 or the call, so that the node can be matched to scripts and documentation.
 
 Input ids: 0 main clip, 1 Method, 2 Simple/Advanced, 3 Use as filter; every other id is
-catalog.input_ids' hash of family/method/parameter, so saved chains keep their values
-when the catalog changes. A value an input cannot take (a choice a newer catalog
+catalog.input_ids' hash of family/method/parameter (a user node's key in place of its
+name, filters/layout.py, so that renaming it keeps them), so saved chains keep their
+values when the catalog changes. A value an input cannot take (a choice a newer catalog
 dropped, no value at all) never fails the run by itself: the parameter takes its
 default and one warning names it.
 
@@ -29,7 +30,6 @@ from __future__ import annotations
 
 import ast
 import functools
-import keyword
 import operator
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Mapping, Sequence, TypeVar, cast
@@ -46,7 +46,6 @@ from ...properties.inputs import (
     DropDownGroup,
     DropDownInput,
     DropDownOption,
-    TextInput,
     VideoClipInput,
     VSFilterInput,
 )
@@ -67,11 +66,6 @@ MAIN_ID = 0
 METHOD_ID = 1
 MODE_ID = 2
 FILTER_ID = 3
-# Any Function: the `name = value` rows, and the clip-or-filter sockets with the name
-# of the argument each one is.
-ANY_ROW_IDS = tuple(range(10, 22))
-ANY_SOCKET_IDS = (30, 31)
-ANY_SOCKET_NAME_IDS = (32, 33)
 # A main parameter that takes a list of clips (std.Splice's clips) gets "Clip 2" to
 # "Clip 8" beside the main clip.
 MORE_CLIPS = 7
@@ -99,20 +93,22 @@ FAMILY_TEXT: dict[str, tuple[str, str]] = {
     "Clip Properties": (
         "ImInfo",
         (
-            "Sets what a clip says about itself: colour information, aspect ratio, frame"
-            " rate."
+            "Sets what a clip says about itself: colour information, aspect ratio, field"
+            " order."
         ),
     ),
     "Convert Format": (
         "MdChangeCircle",
         "Converts a clip to another format, bit depth, colour space or range.",
     ),
-    "Resize": (
-        "MdOutlinePhotoSizeSelectLarge",
-        "Scales, descales, crops, pads, flips and turns clips.",
-    ),
+    "Resize": ("MdOutlinePhotoSizeSelectLarge", "Scales and descales clips."),
+    "Crop and Borders": ("MdCrop", "Crops, pads, flips and turns clips."),
     "Cut and Splice": ("MdContentCut", "Cuts, joins and replaces frames."),
     "Planes": ("BsLayersHalf", "Joins, merges and stacks the planes of clips."),
+    "Motion and Frame Rate": (
+        "MdSpeed",
+        "Motion estimation and compensation, frame rate conversion and stabilising.",
+    ),
     "Deinterlace": (
         "MdVideoLabel",
         (
@@ -121,10 +117,18 @@ FAMILY_TEXT: dict[str, tuple[str, str]] = {
         ),
     ),
     "Denoise": ("CgEditNoise", "Removes noise."),
+    "Deblock": (
+        "MdBorderAll",
+        "Removes block artefacts and mosquito noise left by compression.",
+    ),
     "Sharpen and Blur": ("MdBlurOn", "Sharpens, blurs and cleans up clips."),
     "Anti-alias": ("MdAutoFixHigh", "Smooths jagged edges."),
     "Dehalo": ("MdLens", "Removes halos and ringing."),
     "Deband and Grain": ("MdGradient", "Removes banding and adds grain."),
+    "Analog and Composite": (
+        "BsFilm",
+        "Removes the faults of analog and composite video: rainbows and dot crawl.",
+    ),
     "Masks": ("MdOutlineOpacity", "Makes masks: edges, details, ranges, credits."),
     "Colour": (
         "MdColorLens",
@@ -133,6 +137,17 @@ FAMILY_TEXT: dict[str, tuple[str, str]] = {
     "Expression": (
         "MdCalculate",
         "Per-pixel formulas (expressions) and lookup tables.",
+    ),
+    "Measure": (
+        "MdOutlineAssessment",
+        (
+            "Measures clips: plane statistics, scene changes and quality scores, written"
+            " as frame properties."
+        ),
+    ),
+    "Text and Subtitles": (
+        "MdTextFields",
+        "Draws text, frame information and subtitles onto clips.",
     ),
     "User Functions": (
         "MdInput",
@@ -144,9 +159,8 @@ FAMILY_TEXT: dict[str, tuple[str, str]] = {
     "Any Function": (
         "MdAllOut",
         (
-            "Runs any other VapourSynth or vs-jetpack function. Arguments are typed as"
-            " `name = value` with a Python value (a number, 'text', True, a list); a clip"
-            " or a filter goes in a socket, with the name of the argument it is."
+            "Runs any other VapourSynth or vs-jetpack function: the functions no other"
+            " node holds, grouped by module or plugin."
         ),
     ),
 }
@@ -168,7 +182,16 @@ FAMILY_KEYWORDS: dict[str, tuple[str, ...]] = {
         "Interlaced",
         "Combing",
     ),
-    "Resize": ("Upscale", "Downscale", "Descale", "Borders", "Pad", "Rotate"),
+    "Resize": ("Upscale", "Downscale", "Descale"),
+    "Crop and Borders": ("Crop", "Borders", "Pad", "Rotate", "Flip", "Mirror"),
+    "Motion and Frame Rate": (
+        "Frame Rate",
+        "FPS",
+        "Interpolate",
+        "Motion Vectors",
+        "Stabilise",
+        "Stabilize",
+    ),
     "Cut and Splice": ("Cut", "Join", "Append", "Concatenate"),
     "Convert Format": (
         "RGB",
@@ -182,10 +205,17 @@ FAMILY_KEYWORDS: dict[str, tuple[str, ...]] = {
     ),
     "Colour": ("Brightness", "Contrast", "Tone Mapping", "HDR"),
     "Deband and Grain": ("Banding", "Add Grain", "Film Grain"),
-    "Denoise": ("Noise", "Degrain", "Deblock"),
+    "Denoise": ("Noise", "Degrain"),
+    "Deblock": ("Deblock", "Blocking", "Compression Artefacts", "Mosquito Noise"),
+    "Analog and Composite": ("Rainbows", "Dot Crawl", "VHS", "Composite", "Analogue"),
+    "Measure": ("Statistics", "Metrics", "Scene Change", "SSIM", "PSNR"),
+    "Text and Subtitles": ("Subtitles", "Text", "Overlay Text", "Hardsub"),
     "Sharpen and Blur": ("Sharpen", "Blur", "Sharpness"),
     "Anti-alias": ("Aliasing", "Jaggies", "Stair Steps"),
 }
+# Icon and description of a node the user made (filters/layout.py).
+USER_NODE_ICON = "MdFilterAlt"
+_USER_NODE_TEXT = "Your node: {name}. It holds the functions you placed in it."
 # The nodes a family node's documentation points to.
 FAMILY_SEE_ALSO: dict[str, list[str]] = {
     "Load Clip": [
@@ -200,7 +230,8 @@ _METHOD_HELP = (
 _FILTER_HELP = (
     "Gives this method itself instead of its result, for an argument of another node"
     " that takes a function (Field match's post-process, Motion-compensated degrain's"
-    " prefilter). The Clip input is not used then."
+    " prefilter). The Clip input is not used then. It counts only under Advanced, where it"
+    " shows: in Simple the node gives its result and needs Clip."
 )
 
 # The types of the Method dropdown's options and the inputs that follow them: Clip takes
@@ -237,17 +268,6 @@ _MODE_HELP = {
     "simple": "Shows the main settings of the picked method.",
     "advanced": "Shows every setting of the picked method, the main ones first.",
 }
-_ROW_HELP = (
-    "One argument of the function, written as name = value with a Python value: a"
-    " number, 'text', True or a list. Example: sigma = 0.8"
-)
-_SOCKET_HELP = (
-    "A clip, or a filter (a node with Use as filter on), for the argument named in"
-    " Argument name {n}."
-)
-_SOCKET_NAME_HELP = (
-    "The name of the argument that Clip or filter {n} fills. Example: ref"
-)
 
 I = TypeVar("I", bound=BaseInput)
 Item = BaseInput | NestedGroup
@@ -307,6 +327,8 @@ def slug(family: str) -> str:
 
 
 def schema_id(family: str) -> str:
+    """The node's schema id, from a family's name or a user node's key (u_<slug>,
+    which slug keeps as it is)."""
     return f"chainner:vapoursynth:{slug(family)}"
 
 
@@ -512,8 +534,12 @@ class _Parsed:
 class _Family:
     """The inputs and plans of one family node."""
 
-    def __init__(self, family: str, methods: Sequence[Method], enums: Enums) -> None:
+    def __init__(
+        self, family: str, methods: Sequence[Method], enums: Enums, key: str
+    ) -> None:
         self.family = family
+        # What the input ids hash on: the family's name, or a user node's key.
+        self.key = key
         self.enums = enums
         self.has_main = family != LOAD_CLIP
         self.images = self.has_main and any(m.frame_route for m in methods)
@@ -572,7 +598,7 @@ class _Family:
                 for init, param, adapter in params
                 if adapter.other
             )
-        ids = input_ids(self.family, wanted)
+        ids = input_ids(self.key, wanted)
         for p in parsed:
             self.plans[p.method.id] = self._plan(p, ids)
 
@@ -687,9 +713,7 @@ class _Family:
             options=[self._method_option(m) for m in self.methods],
             default_value=self.methods[0].id,
             groups=groups,
-        )
-        if self.family != ANY_FUNCTION:
-            dropdown.with_docs(_METHOD_HELP, hint=True)
+        ).with_docs(_METHOD_HELP, hint=True)
         return _tolerant(dropdown.with_id(METHOD_ID))
 
     def _method_option(self, method: Method) -> DropDownOption:
@@ -712,21 +736,22 @@ class _Family:
         if self.images:
             main.take_images(MAIN_TYPE).with_docs(_MAIN_HELP, hint=True)
         clip = _tolerant(main.make_optional().with_id(MAIN_ID))
-        if self.family == ANY_FUNCTION:
-            return clip
         optional = [m.id for m in self.methods if not self.plans[m.id].main_required()]
         item = required(~Condition.enum(METHOD_ID, optional) if optional else None)(
             clip
         )
-        return if_group(Condition.bool(FILTER_ID, False))(item) if self.switch else item
+        if not self.switch:
+            return item
+        # Use as filter counts only under Advanced, where it shows: in Simple its value
+        # is not defined, and a test of it alone would hide the Clip there.
+        shown = Condition.enum(MODE_ID, "simple") | Condition.bool(FILTER_ID, False)
+        return if_group(shown)(item)
 
     def inputs(self) -> list[Item]:
         items: list[Item] = []
         if self.has_main:
             items.append(self._main_input())
         items.append(self._method_input())
-        if self.family == ANY_FUNCTION:
-            return [*items, *_any_inputs(self.images)]
         items.append(
             _tolerant(
                 DropDownInput(
@@ -755,13 +780,13 @@ class _Family:
             if body:
                 items.append(if_enum_group(METHOD_ID, method.id)(*body))
         if self.switch:
-            # Few chains need it: last, under Advanced, and shown while it is on.
-            shown = Condition.enum(MODE_ID, "advanced") | Condition.bool(
-                FILTER_ID, True
-            )
+            # Few chains need it: last, under Advanced. Its group cannot also test the
+            # switch itself: an input's condition is tested through the groups around it.
             switch = BoolInput("Use as filter", default=False).with_id(FILTER_ID)
             items.append(
-                if_group(shown)(_tolerant(switch.with_docs(_FILTER_HELP, hint=True)))
+                if_group(Condition.enum(MODE_ID, "advanced"))(
+                    _tolerant(switch.with_docs(_FILTER_HELP, hint=True))
+                )
             )
         return items
 
@@ -786,36 +811,6 @@ def _by_choices(
 def _more_clip(number: int, method: Method) -> VideoClipInput:
     clip = VideoClipInput(f"Clip {number}").with_docs(_MORE_CLIP_HELP, hint=True)
     return clip.take_images(SECOND_TYPE) if method.frame_route else clip
-
-
-def _any_inputs(images: bool) -> list[Item]:
-    rows = [
-        _tolerant(
-            TextInput(f"Argument {n}", placeholder="e.g. sigma = 0.8")
-            .make_optional()
-            .with_id(input_id)
-            .with_docs(_ROW_HELP, hint=True)
-        )
-        for n, input_id in enumerate(ANY_ROW_IDS, start=1)
-    ]
-    items: list[Item] = [optional_list_group(*rows)]
-    for n, (socket_id, name_id) in enumerate(
-        zip(ANY_SOCKET_IDS, ANY_SOCKET_NAME_IDS), start=1
-    ):
-        socket = VSFilterInput(f"Clip or filter {n}")
-        if images:
-            socket.take_images(SECOND_FILTER_TYPE)
-        socket.with_docs(_SOCKET_HELP.format(n=n), hint=True)
-        items.append(_tolerant(socket.make_optional().with_id(socket_id)))
-        items.append(
-            _tolerant(
-                TextInput(f"Argument name {n}", placeholder="e.g. ref")
-                .make_optional()
-                .with_id(name_id)
-                .with_docs(_SOCKET_NAME_HELP.format(n=n), hint=True)
-            )
-        )
-    return items
 
 
 def _flat(items: Iterable[Item]) -> list[BaseInput]:
@@ -1034,65 +1029,6 @@ def _statement(
     return VSFilter(expr, deps, frozenset(imports), node_id)
 
 
-def _any_statement(
-    method: Method, values: Mapping[int, object], node_id: str
-) -> VideoClip:
-    """Any Function: the main clip first, then the rows and sockets by name."""
-    call = _Call()
-    clip = values.get(MAIN_ID)
-    if isinstance(clip, VideoClip):
-        call.positional.append(clip.var)
-        call.deps.append(clip)
-    names: set[str] = set()
-
-    def named(name: str, where: str) -> str:
-        if not name.isidentifier() or keyword.iskeyword(name):
-            raise ValueError(f"{where}: {name!r} is not an argument name.")
-        if name in names:
-            raise ValueError(f"{where}: the argument {name} is given twice.")
-        names.add(name)
-        return name
-
-    for n, input_id in enumerate(ANY_ROW_IDS, start=1):
-        text = values.get(input_id)
-        if not isinstance(text, str) or not text.strip():
-            continue
-        name, sep, value = text.partition("=")
-        if not sep:
-            raise ValueError(
-                f"Argument {n}: write it as name = value, e.g. sigma = 0.8."
-            )
-        name = named(name.strip(), f"Argument {n}")
-        source = Adapter("extra", name=name).to_source(value)
-        if source is None:
-            raise ValueError(f"Argument {n}: {name} needs a value after the =.")
-        call.keywords.append(f"{name}={source}")
-    for n, (socket_id, name_id) in enumerate(
-        zip(ANY_SOCKET_IDS, ANY_SOCKET_NAME_IDS), start=1
-    ):
-        value = values.get(socket_id)
-        if not isinstance(value, (VideoClip, VSFilter)):
-            continue
-        text = values.get(name_id)
-        name = named(
-            text.strip() if isinstance(text, str) else "", f"Argument name {n}"
-        )
-        source = value.var if isinstance(value, VideoClip) else value.expr
-        call.keywords.append(f"{name}={source}")
-        call.deps.append(value)
-    var = clip_var(node_id)
-    stmt = f"{var} = {method.call.replace('(...)', '()')}({call.text()})"
-    return VideoClip(
-        var,
-        stmt,
-        tuple(call.deps),
-        _imports(method),
-        node_id,
-        method.many,
-        method.label,
-    )
-
-
 def _imports(method: Method) -> frozenset[str]:
     """The method's import, after its folder on sys.path when it has one (the
     script compiler writes sys.path lines before the imports)."""
@@ -1110,8 +1046,6 @@ def _picked_values(
     read = {*plan.more_clips}
     if not as_filter:
         read.add(MAIN_ID)
-    if family == ANY_FUNCTION:
-        read.update(ANY_SOCKET_IDS)
     for member in plan.members.values():
         read.update(slot.input_id for slot in member.slots.values())
     return {
@@ -1133,6 +1067,12 @@ def _frame_values(plan: _Plan, values: Mapping[int, object]) -> dict[int, object
     return forced
 
 
+def _counts_as_filter(values: Mapping[int, object]) -> bool:
+    """Use as filter counts only under Advanced, where it shows: in Simple the node is a
+    normal node that needs its Clip, whatever the hidden switch holds."""
+    return values.get(MODE_ID) == "advanced" and values.get(FILTER_ID) is True
+
+
 def _runner(
     family: str,
     plans: Mapping[str, _Plan],
@@ -1152,12 +1092,10 @@ def _runner(
             )
 
         def write(given: Mapping[int, object]) -> VideoClip | VSFilter:
-            if family == ANY_FUNCTION:
-                return _any_statement(plan.method, given, context.node_id)
             run_ = _Run(f"{family} ({plan.method.label})", given)
-            return _statement(plan, run_, context.node_id, given.get(FILTER_ID) is True)
+            return _statement(plan, run_, context.node_id, _counts_as_filter(given))
 
-        picked = _picked_values(family, plan, by_id, by_id.get(FILTER_ID) is True)
+        picked = _picked_values(family, plan, by_id, _counts_as_filter(by_id))
         if isinstance(picked.get(MAIN_ID), np.ndarray):
             if on_image is None:
                 raise ValueError(f"{family} takes clips, not images.")
@@ -1174,34 +1112,6 @@ def _runner(
 
     run.__name__ = f"{slug(family)}_node"
     return run
-
-
-def _any_methods(methods: Sequence[Method]) -> list[Method]:
-    """Any Function lists a group's members one by one (it has no class dropdown)."""
-    flat: list[Method] = []
-    for method in methods:
-        if method.members:
-            flat.extend(
-                Method(
-                    id=member.id,
-                    family=method.family,
-                    label=f"{method.label}: {member.choice}",
-                    call=member.call,
-                    kind=member.kind,
-                    init_params=member.init_params,
-                    params=member.params,
-                    doc=member.doc,
-                    arg_docs=member.arg_docs,
-                    docs=member.docs,
-                    simple=member.simple,
-                    import_line=member.import_line,
-                    search_path=member.search_path,
-                )
-                for member in method.members
-            )
-        else:
-            flat.append(method)
-    return flat
 
 
 def _keywords(family: str, methods: Sequence[Method]) -> list[str]:
@@ -1239,41 +1149,41 @@ def register_families(
     families: Sequence[str] = FAMILIES,
     on_image: OnImage | None = None,
     on_clip: OnClip | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> None:
     """Registers in `group` the node of each of `families` that has methods. `enums`
     is the catalog's enums map (Catalog.enums); `on_image` runs a node on an image;
-    `on_clip` adds to a node's clip what the node shows of it."""
+    `on_clip` adds to a node's clip what the node shows of it; `keys` maps the name of
+    each user node among `families` to its key (filters/layout.py), which its schema
+    id and input ids take in place of the name."""
     by_family: dict[str, list[Method]] = {}
     for method in methods:
         if method.id not in EXCLUDED:
             by_family.setdefault(method.family, []).append(method)
     for family in families:
         found = by_family.get(family, [])
-        if family == ANY_FUNCTION:
-            found = _any_methods(found)
         if found:
-            _register(family, found, group, enums or {}, on_image, on_clip)
+            key = (keys or {}).get(family, family)
+            _register(family, key, found, group, enums or {}, on_image, on_clip)
 
 
 def _register(
     family: str,
+    key: str,
     methods: Sequence[Method],
     group: NodeGroup,
     enums: Enums,
     on_image: OnImage | None,
     on_clip: OnClip | None,
 ) -> None:
-    builder = _Family(family, methods, enums)
-    if family == ANY_FUNCTION:
-        builder.plans = {m.id: _Plan(m) for m in builder.methods}
-    else:
-        builder.build()
+    builder = _Family(family, methods, enums, key)
+    builder.build()
     inputs = builder.inputs()
     flat = _flat(inputs)
     clip_type = OUTPUT_TYPE if builder.images else "VideoClip"
     output = VideoClipOutput(
         label="Clip",
-        output_type=f"if Input3 {{ VSFilter }} else {{ {clip_type} }}"
+        output_type=f'if Input2 == "advanced" and Input3 {{ VSFilter }} else {{ {clip_type} }}'
         if builder.switch
         else clip_type,
         images=builder.images,
@@ -1288,11 +1198,13 @@ def _register(
         else object,
         "return": output.associated_type,
     }
-    icon, text = FAMILY_TEXT[family]
+    icon, text = FAMILY_TEXT.get(
+        family, (USER_NODE_ICON, _USER_NODE_TEXT.format(name=family))
+    )
     group.register(
-        schema_id(family),
+        schema_id(key),
         name=family,
-        description=[text] if family == ANY_FUNCTION else [text, _METHOD_HELP],
+        description=[text, _METHOD_HELP],
         icon=icon,
         inputs=inputs,
         outputs=[output],

@@ -22,9 +22,10 @@ from typing import Any, Final, NotRequired, TypedDict, cast
 
 import psutil
 from sanic import Sanic
+from sanic.exceptions import BadRequest
 from sanic.log import access_logger, logger
 from sanic.request import Request
-from sanic.response import HTTPResponse, json
+from sanic.response import HTTPResponse, json, raw
 
 import api
 import cuda_allocator
@@ -34,6 +35,7 @@ from api import (
     ExecutionOptions,
     Group,
     JsonExecutionOptions,
+    NodeData,
     NodeId,
 )
 from chain.cache import OutputCache
@@ -43,11 +45,16 @@ from chain.optimize import optimize
 from events import Event, EventConsumer, EventQueue, ExecutionErrorData, event_text
 from folder_videos import FolderVideosRun, run_executor
 from linux_libraries import log_missing_libraries
-from native_executor import NativeExecutor, ending_runs, executor_kind
+from native_executor import NativeExecutor, ending_runs, executor_kind, file_identity
 from nodes.impl import background_work, native, native_profile, numpy_pool
 from nodes.impl.cors import add_cors
 from nodes.impl.gpu_setup import capture_lock
 from nodes.impl.tensorrt import cache as tensorrt_cache
+from preview_store import (
+    PREVIEW_TRANSPORT_HANDLE_V1,
+    PreviewRunSession,
+    PreviewStore,
+)
 from process import ExecutionId, Executor, NodeExecutionError, NodeOutput
 from process_temp import use_process_temp_folder
 from progress_controller import Aborted
@@ -305,6 +312,16 @@ def register_packages() -> tuple[
     return light, rest
 
 
+@dataclass(frozen=True)
+class IndividualCacheProof:
+    token: str
+    schema: str
+    inputs: tuple[object, ...]
+    options: JsonExecutionOptions
+    files: tuple[str, ...]
+    versions: tuple[str, ...]
+
+
 class AppContext:
     def __init__(self):
         self.config: Final[ServerConfig] = ServerConfig.parse_argv()
@@ -316,8 +333,13 @@ class AppContext:
         self.run_stopped_early = False
         # Pause/Resume while a /run waits applies before its first node runs.
         self.run_paused_early = False
+        # The last admitted token also rejects a late Pause after that run ended.
+        self.last_run_token: str | None = None
+        self.pending_pause_token: str | None = None
         self.individual_executors: dict[ExecutionId, Executor | NativeExecutor] = {}
         self.cache: dict[NodeId, NodeOutput] = {}
+        self.individual_cache_proofs: dict[NodeId, IndividualCacheProof] = {}
+        self.preview_store: Final[PreviewStore] = PreviewStore()
         self.pool: Final[ThreadPoolExecutor] = ThreadPoolExecutor(
             max_workers=POOL_SIZE, initializer=numpy_pool.install
         )
@@ -325,6 +347,10 @@ class AppContext:
     @cached_property
     def queue(self) -> EventQueue:
         return EventQueue()
+
+    def forget_individual_output(self, node_id: NodeId) -> bool:
+        self.individual_cache_proofs.pop(node_id, None)
+        return self.cache.pop(node_id, None) is not None
 
     @cached_property
     def storage_dir(self) -> Path:
@@ -482,12 +508,9 @@ async def registered_nodes(_request: Request):
     return json({"schemaIds": list(api.registry.nodes), "done": done})
 
 
-@app.route("/nodes")
-async def nodes(_request: Request):
-    """Gets a list of all nodes as well as the node information"""
-    await nodes_available()
-    logger.debug(api.registry.categories)
-
+def nodes_payload(complete: bool) -> dict[str, object]:
+    """The /nodes answer for the registered nodes: the route's, and the offline editor
+    catalog's base (native/tools/build_editor_catalog.py)."""
     node_list = []
     for node, sub in api.registry.nodes.values():
         node_dict = {
@@ -515,23 +538,117 @@ async def nodes(_request: Request):
         }
         node_list.append(node_dict)
 
-    return json(
-        {
-            "nodes": node_list,
-            "categories": [x.to_dict() for x in api.registry.categories],
-            "categoriesMissingNodes": [],
-            "complete": node_loading.complete(),
-        }
+    return {
+        "nodes": node_list,
+        "categories": [x.to_dict() for x in api.registry.categories],
+        "categoriesMissingNodes": [],
+        "complete": complete,
+    }
+
+
+@app.route("/nodes")
+async def nodes(_request: Request):
+    """Gets a list of all nodes as well as the node information"""
+    await nodes_available()
+    logger.debug(api.registry.categories)
+    return json(nodes_payload(node_loading.complete()))
+
+
+class PreviewSessionRetention(TypedDict):
+    # A legacy seek may name the previous committed handle-v1 run's owner token.
+    # Its own token must be distinct, and the client must use the same document.
+    retainPreviewSession: NotRequired[str]
+
+
+def retains_preview_session(store: PreviewStore, request: object) -> bool:
+    if not isinstance(request, dict) or "previewTransport" in request:
+        return False
+    token = request.get("token")
+    owner = request.get("retainPreviewSession")
+    return (
+        isinstance(token, str)
+        and bool(token.strip())
+        and isinstance(owner, str)
+        and bool(owner.strip())
+        and token != owner
+        and store.has_sealed_session(owner)
     )
 
 
-class RunRequest(TypedDict):
+class RunRequest(PreviewSessionRetention):
     data: list[JsonNode]
     options: JsonExecutionOptions
     sendBroadcastData: bool
     # A seek render's: the widths of the views that show its large images, as
     # RunIndividualRequest's (preview_sizes reads it). Absent: every preview.
     previewSizes: NotRequired[object]
+    # Optional correlation token: when provided as a non-empty string, every execution
+    # event emitted by this /run carries it (TokenEvents). Omitted by older callers.
+    token: NotRequired[str]
+    # Optional capability negotiation: "handle-v1" alongside a non-empty token opts
+    # large-image broadcasts into run-scoped lazy handles served via /preview/image.
+    previewTransport: NotRequired[str]
+    # Absent for stock callers. Native runs explicitly admit only the source previews
+    # in this map (node id to token), and an empty map disables reuse for that run.
+    # Request JSON, so individual_cache_for_run checks its shape.
+    individualCacheTokens: NotRequired[object]
+
+
+def source_file_versions(paths: tuple[str, ...]) -> tuple[str, ...] | None:
+    versions: list[str] = []
+    for path in paths:
+        version = file_identity(path)
+        if version is None:
+            return None
+        versions.append(version)
+    return tuple(versions)
+
+
+async def individual_cache_for_run(
+    ctx: AppContext, request: RunRequest
+) -> dict[NodeId, NodeOutput]:
+    if "individualCacheTokens" not in request:
+        return ctx.cache.copy()
+    allowed = request["individualCacheTokens"]
+    if not isinstance(allowed, dict) or not allowed:
+        return {}
+    candidates: list[tuple[NodeId, NodeOutput, IndividualCacheProof]] = []
+    for node in request["data"]:
+        node_id = node["id"]
+        proof = ctx.individual_cache_proofs.get(node_id)
+        output = ctx.cache.get(node_id)
+        if (
+            proof is None
+            or output is None
+            or allowed.get(node_id) != proof.token
+            or node["schemaId"] != proof.schema
+            or request["options"] != proof.options
+            or len(node["inputs"]) != len(proof.inputs)
+            or any(
+                item["type"] != "value" or item["value"] != value
+                for item, value in zip(node["inputs"], proof.inputs)
+            )
+        ):
+            continue
+        candidates.append((node_id, output, proof))
+
+    def verify() -> set[NodeId]:
+        return {
+            node_id
+            for node_id, _, proof in candidates
+            if source_file_versions(proof.files) == proof.versions
+        }
+
+    if not candidates:
+        return {}
+    verified = await asyncio.to_thread(verify)
+    # An explicit clear or a newer individual request can replace an entry
+    # while its file versions are being checked.
+    return {
+        node_id: output
+        for node_id, output, proof in candidates
+        if node_id in verified and ctx.individual_cache_proofs.get(node_id) is proof
+    }
 
 
 @app.route("/run", methods=["POST"])
@@ -548,21 +665,49 @@ async def run(request: Request):
     # the first waits for previews.
     ctx.run_starting = True
     ctx.run_stopped_early = False
-    ctx.run_paused_early = False
 
     executor_id = ExecutionId("main-executor " + uuid.uuid4().hex)
+    run_token: str | None = None
+    preview_session: PreviewRunSession | None = None
+    run_started = False
 
     tracer = None
     try:
-        if ctx.config.trace:
-            logger.info("Starting VizTracer...")
-            from viztracer import VizTracer
+        retain_session = False
+        try:
+            if ctx.config.trace:
+                logger.info("Starting VizTracer...")
+                from viztracer import VizTracer
 
-            tracer = VizTracer()
-            tracer.log_async = True
-            tracer.start()
+                tracer = VizTracer()
+                tracer.log_async = True
+                tracer.start()
 
-        full_data: RunRequest = request.json
+            body: object = request.json
+            full_data = cast(RunRequest, body)
+            retain_session = retains_preview_session(ctx.preview_store, body)
+        finally:
+            # Even a malformed /run keeps the ordinary release behavior.
+            if (
+                not retain_session
+                and ctx.preview_store.clear_all()
+                and not ending_runs()
+            ):
+                numpy_pool.release()
+
+        raw_token = body.get("token") if isinstance(body, dict) else None
+        if isinstance(raw_token, str) and raw_token:
+            run_token = raw_token
+        # Native control requests and /run use separate connections. Apply the
+        # matching early pause before the handler can yield or execute any node.
+        ctx.last_run_token = run_token
+        ctx.run_paused_early = (
+            run_token is not None and ctx.pending_pause_token == run_token
+        )
+        ctx.pending_pause_token = None
+        raw_transport = body.get("previewTransport") if isinstance(body, dict) else None
+        if raw_transport == PREVIEW_TRANSPORT_HANDLE_V1 and run_token is not None:
+            preview_session = ctx.preview_store.begin_run(run_token)
         # wait until the chain's nodes have loaded and all previews are done
         await wait_for_nodes(
             {node["schemaId"] for node in full_data["data"]},
@@ -570,7 +715,13 @@ async def run(request: Request):
         )
         await run_individual_counter.wait_zero()
         await wait_for_background_work(lambda: ctx.run_stopped_early)
+        parent_cache = (
+            {}
+            if ctx.run_stopped_early
+            else await individual_cache_for_run(ctx, full_data)
+        )
         if ctx.run_stopped_early:
+            ctx.preview_store.revoke_session(preview_session)
             logger.info("The run was stopped before it started.")
             return json(success_response(), status=200)
 
@@ -585,12 +736,18 @@ async def run(request: Request):
             node_schema = schema_data.get(node.schema_id)
             if node_schema:
                 node_data, _ = node_schema
-                if node_data.kind == "generator" and ctx.cache.get(node.id):
-                    ctx.cache.pop(node.id)
+                if node_data.kind == "generator":
+                    ctx.forget_individual_output(node.id)
+                    parent_cache.pop(node.id, None)
 
         logger.info("Running new executor...")
         # CHAINNER_C_EXECUTOR: the native run engine or process.Executor (native_executor.py).
         executor_class = NativeExecutor if executor_kind() == "native" else Executor
+        run_queue: EventConsumer = (
+            ctx.queue
+            if run_token is None
+            else TokenEvents(ctx.queue, run_token, all_events=True)
+        )
         executor = run_executor(
             executor_class,
             id=executor_id,
@@ -598,29 +755,34 @@ async def run(request: Request):
             send_broadcast_data=full_data["sendBroadcastData"],
             options=ExecutionOptions.parse(full_data["options"]),
             loop=app.loop,
-            queue=ctx.queue,
+            queue=run_queue,
             pool=ctx.pool,
             storage_dir=ctx.storage_dir,
-            parent_cache=OutputCache(static_data=ctx.cache.copy()),
+            parent_cache=OutputCache(static_data=parent_cache),
             pool_size=POOL_SIZE,
             preview_sizes=preview_sizes(full_data.get("previewSizes")),
+            preview_session=preview_session,
         )
         try:
             native_profile.reset()
             if native_profile.enabled():
                 native_profile.start_loop_thread_cpu()
             ctx.executor = executor
+            run_started = True
             if ctx.run_paused_early:
                 executor.pause()
             await executor.run()
         except Aborted:
+            ctx.preview_store.revoke_session(preview_session, keep_stopped=True)
             asyncio.get_running_loop().call_soon(collect_failed_run, ctx)
         except asyncio.CancelledError:
-            # The app's Stop drops its /run request before /kill, so a stopped run
-            # usually ends here, cancelled, not with Aborted.
+            # An ordinary Stop may close /run before /kill. An opted-in Stop
+            # can already have sealed the exact visible preview being fetched.
+            ctx.preview_store.revoke_session(preview_session, keep_stopped=True)
             asyncio.get_running_loop().call_soon(collect_failed_run, ctx)
             raise
         finally:
+            ctx.preview_store.seal_session(preview_session)
             ctx.executor = None
             # No gc.collect() here: a successful run never collects; collect_failed_run
             # runs one after a failed or stopped run.
@@ -666,6 +828,8 @@ async def run(request: Request):
                 "inputs": exception.inputs,
             }
 
+        if run_token is not None:
+            error["token"] = run_token
         ctx.queue.put({"event": "execution-error", "data": error})
         # After this handler returns, so the error is unreferenced by then.
         asyncio.get_running_loop().call_soon(collect_failed_run, ctx)
@@ -675,6 +839,8 @@ async def run(request: Request):
             headers=restart_headers(),
         )
     finally:
+        if not run_started:
+            ctx.preview_store.revoke_session(preview_session)
         ctx.run_starting = False
         ctx.run_paused_early = False
         if ctx.config.trace and tracer is not None:
@@ -771,7 +937,7 @@ def restart_headers() -> dict[str, str]:
     return {RESTART_WORKER_HEADER: "1"} if cuda_context_broken() else {}
 
 
-class RunIndividualRequest(TypedDict):
+class RunIndividualRequest(PreviewSessionRetention):
     id: NodeId
     inputs: list[object]
     schemaId: str
@@ -783,6 +949,40 @@ class RunIndividualRequest(TypedDict):
     # images; its broadcast has only their previews (LargeImageOutput.get_broadcast_data's
     # sizes). Absent or empty: every preview; preview_sizes reads it, whatever it holds.
     previewSizes: NotRequired[object]
+    verifyCacheFiles: NotRequired[bool]
+
+
+async def individual_cache_proof(
+    request: RunIndividualRequest, schema: NodeData
+) -> IndividualCacheProof | None:
+    token = request.get("token")
+    if (
+        request.get("verifyCacheFiles") is not True
+        or not isinstance(token, str)
+        or not token
+    ):
+        return None
+    values = tuple(request["inputs"])
+    if len(values) != len(schema.inputs):
+        return None
+    files: list[str] = []
+    for input_, value in zip(schema.inputs, values):
+        if input_.kind == "directory" and value:
+            return None
+        if input_.kind != "file" or value is None:
+            continue
+        if not isinstance(value, str) or not value:
+            return None
+        files.append(value)
+    if not files:
+        return None
+    paths = tuple(files)
+    versions = await asyncio.to_thread(source_file_versions, paths)
+    if versions is None:
+        return None
+    return IndividualCacheProof(
+        token, schema.schema_id, values, request["options"], paths, versions
+    )
 
 
 # The widest view a previewSizes entry names: wider ones get the largest tier all the same.
@@ -808,21 +1008,28 @@ def preview_sizes(field: object) -> list[int]:
 
 @dataclass
 class TokenEvents(EventConsumer):
-    """An individual run's events, its node-broadcast and node-finish with the request's
-    token; whether a node-broadcast came."""
+    """A run's events with its request's token attached. By default (/run/individual)
+    only node-broadcast and node-finish carry it and `broadcast` tracks whether a
+    node-broadcast came; with `all_events=True` (optional full /run token correlation)
+    every execution event whose payload is a dict carries it."""
 
     queue: EventConsumer
     token: str
     broadcast: bool = False
+    all_events: bool = False
 
     def put(self, event: Event) -> None:
-        if event["event"] == "node-broadcast":
+        kind = event["event"]
+        if kind == "node-broadcast":
             self.broadcast = True
-            data: dict[str, object] = {**event["data"], "token": self.token}
-            event = cast(Event, {"event": "node-broadcast", "data": data})
-        elif event["event"] == "node-finish":
-            data = {**event["data"], "token": self.token}
-            event = cast(Event, {"event": "node-finish", "data": data})
+        if kind in ("node-broadcast", "node-finish") or (
+            self.all_events and isinstance(event["data"], dict)
+        ):
+            data: dict[str, object] = {
+                **cast("dict[str, object]", event["data"]),
+                "token": self.token,
+            }
+            event = cast(Event, {"event": kind, "data": data})
         self.queue.put(event)
 
 
@@ -839,7 +1046,9 @@ async def run_individual(request: Request):
         logger.debug(full_data)
 
         node_id = full_data["id"]
-        ctx.cache.pop(node_id, None)
+        ctx.forget_individual_output(node_id)
+        if not retains_preview_session(ctx.preview_store, full_data):
+            ctx.preview_store.release_node(node_id)
         arrival = next(individual_arrivals)
         latest_individual_arrival[node_id] = arrival
         # Counted from before the wait for its node: a /run waits for every preview,
@@ -868,6 +1077,13 @@ async def run_individual(request: Request):
                 raise ValueError(
                     f"Invalid node kind {node_data.kind} attempted to run individually"
                 )
+            cache_proof = (
+                await individual_cache_proof(full_data, node_data)
+                if isinstance(node, FunctionNode)
+                else None
+            )
+            if latest_individual_arrival.get(node_id) != arrival:
+                return json({"success": True, "data": None})
             if node_data.node_context:
                 # Scope cache registrations to the actual body, which may outlive
                 # this handler after Stop. A cleared body's late use cannot retain
@@ -920,6 +1136,8 @@ async def run_individual(request: Request):
                     and latest_individual_arrival.get(node_id) == arrival
                 ):
                     ctx.cache[node_id] = output
+                    if cache_proof is not None:
+                        ctx.individual_cache_proofs[node_id] = cache_proof
             except Aborted:
                 pass
             finally:
@@ -1058,10 +1276,14 @@ async def clear_cache_individual(request: Request):
             except Exception as error:
                 close_error = error
         return_device_memory_after_burst(ctx)
-        if ctx.cache.get(full_data["id"], None) is not None:
-            del ctx.cache[full_data["id"]]
-            if ctx.executor is None:
-                numpy_pool.release()
+        released_previews = ctx.preview_store.release_node(full_data["id"])
+        removed_cache = ctx.forget_individual_output(full_data["id"])
+        if (
+            (removed_cache or released_previews)
+            and ctx.executor is None
+            and not ending_runs()
+        ):
+            numpy_pool.release()
         if close_error is not None:
             raise close_error
         return json({"success": True, "data": None})
@@ -1070,12 +1292,35 @@ async def clear_cache_individual(request: Request):
         return json({"success": False, "error": str(exception)})
 
 
+def run_control_token(request: Request) -> str | None:
+    # A request without a token controls the current executor.
+    if not request.body:
+        return None
+    body = request.json
+    if isinstance(body, dict) and "token" not in body:
+        return None
+    token = body.get("token") if isinstance(body, dict) else None
+    if not isinstance(token, str) or not token:
+        raise BadRequest("Expected a non-empty run token.")
+    return token
+
+
 @app.route("/pause", methods=["POST"])
 async def pause(request: Request):
     """Pauses the current execution"""
     ctx = AppContext.get(request.app)
 
     logger.info("Attempting to pause executor...")
+
+    token = run_control_token(request)
+    if token is not None:
+        if ctx.run_starting:
+            if token != ctx.last_run_token or ctx.run_stopped_early:
+                return json(no_executor_response(), status=400)
+        elif token != ctx.last_run_token:
+            ctx.pending_pause_token = token
+            logger.info("Queued pause for the incoming run.")
+            return json(success_response(), status=200)
 
     if not ctx.executor:
         if ctx.run_starting and not ctx.run_stopped_early:
@@ -1100,6 +1345,16 @@ async def resume(request: Request):
 
     logger.info("Attempting to resume executor...")
 
+    token = run_control_token(request)
+    if token is not None:
+        if not ctx.run_starting:
+            if token != ctx.pending_pause_token:
+                return json(no_executor_response(), status=400)
+            ctx.pending_pause_token = None
+            return json(success_response(), status=200)
+        if token != ctx.last_run_token or ctx.run_stopped_early:
+            return json(no_executor_response(), status=400)
+
     if not ctx.executor:
         if ctx.run_starting and not ctx.run_stopped_early:
             ctx.run_paused_early = False
@@ -1121,7 +1376,38 @@ async def kill(request: Request):
     """Kills the current execution"""
     ctx = AppContext.get(request.app)
 
+    retained = None
+    body = (
+        request.json
+        if request.body and request.content_type == "application/json"
+        else None
+    )
+    if isinstance(body, dict) and "retainPreviewHandle" in body:
+        token = run_control_token(request)
+        handle = body["retainPreviewHandle"]
+        if token is None or not _is_valid_preview_handle(handle):
+            raise BadRequest("Expected the run token and its preview handle.")
+        if token != ctx.last_run_token:
+            return json(no_executor_response(), status=400)
+        assert isinstance(handle, str)
+        retained = ctx.preview_store.retain_stopped_handle(token, handle)
+        if retained is not None:
+            # The editor releases on receipt. Bound the lifetime if its fetch
+            # never completes or the client disconnects (its receive timeout is 15 s).
+            def expire_preview() -> None:
+                if (
+                    ctx.preview_store.revoke_session(retained)
+                    and ctx.executor is None
+                    and not ending_runs()
+                ):
+                    numpy_pool.release()
+
+            asyncio.get_running_loop().call_later(15, expire_preview)
+
     logger.info("Attempting to kill executor...")
+    ctx.pending_pause_token = None
+    # Seal/clear before signalling the executor so late broadcasts cannot register.
+    cleared_previews = retained is None and ctx.preview_store.clear_all()
     # Stopped runs whose node still runs (the native engine's): this Stop, a second one,
     # waits for them as Stop waited before, so a node that never returns exceeds the
     # host's /kill timeout and the host restarts the worker. A single Stop stays prompt.
@@ -1138,11 +1424,17 @@ async def kill(request: Request):
             ctx.run_stopped_early = True
             logger.info("Stopped a run that waited for previews.")
             await after_ending()
+            if cleared_previews and not ending_runs():
+                numpy_pool.release()
             return json(success_response(), status=200)
         if ending:
             await after_ending()
+            if cleared_previews and not ending_runs():
+                numpy_pool.release()
             logger.info("Killed executor.")
             return json(success_response(), status=200, headers=restart_headers())
+        if cleared_previews:
+            numpy_pool.release()
         logger.warning("No executor to kill.")
         return json(no_executor_response(), status=400)
 
@@ -1156,6 +1448,120 @@ async def kill(request: Request):
     except Exception as exception:
         logger.error(exception, exc_info=True)
         return json(error_response("Error killing execution!", exception), status=500)
+
+
+def _is_valid_preview_handle(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 32
+        and all(ch in "0123456789abcdef" for ch in value)
+    )
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+@app.route("/preview/image", methods=["POST"])
+async def preview_image(request: Request):
+    """Lazily renders one legal tier of a retained run-scoped output handle."""
+    ctx = AppContext.get(request.app)
+    try:
+        body = request.json
+    except Exception:
+        return json({"type": "error", "message": "Invalid JSON body."}, status=400)
+    if not isinstance(body, dict):
+        return json(
+            {"type": "error", "message": "Request body must be a JSON object."},
+            status=400,
+        )
+
+    token = body.get("token")
+    handle = body.get("handle")
+    width = body.get("width")
+    height = body.get("height")
+
+    if not isinstance(token, str) or not token:
+        return json(
+            {"type": "error", "message": "Field 'token' must be a non-empty string."},
+            status=400,
+        )
+    if not _is_valid_preview_handle(handle):
+        return json(
+            {
+                "type": "error",
+                "message": "Field 'handle' must be a 32-character lowercase hex string.",
+            },
+            status=400,
+        )
+    if not _is_int(width) or not _is_int(height):
+        return json(
+            {
+                "type": "error",
+                "message": "Fields 'width' and 'height' must be integers.",
+            },
+            status=400,
+        )
+    assert isinstance(handle, str)
+    assert isinstance(width, int) and isinstance(height, int)
+    if width <= 0 or height <= 0:
+        return json(
+            {
+                "type": "error",
+                "message": "Fields 'width' and 'height' must be positive integers.",
+            },
+            status=422,
+        )
+
+    try:
+        result = await ctx.preview_store.render_image(token, handle, width, height)
+    except Exception as exception:
+        logger.error("Failed to render preview image: %s", exception, exc_info=True)
+        return json(
+            {"type": "error", "message": "Failed to render preview image."},
+            status=500,
+        )
+
+    if result.status == 200:
+        return raw(
+            result.body,
+            status=200,
+            content_type=result.content_type,
+            headers={"Cache-Control": "no-store"},
+        )
+    headers = {"Retry-After": "1"} if result.status == 503 else None
+    return json(
+        {"type": "error", "message": result.error or "Preview unavailable."},
+        status=result.status,
+        headers=headers,
+    )
+
+
+@app.route("/preview/release", methods=["POST"])
+async def preview_release(request: Request):
+    """Releases retained preview handles only for the matching run token."""
+    ctx = AppContext.get(request.app)
+    try:
+        body = request.json
+    except Exception:
+        return json({"type": "error", "message": "Invalid JSON body."}, status=400)
+    if not isinstance(body, dict):
+        return json(
+            {"type": "error", "message": "Request body must be a JSON object."},
+            status=400,
+        )
+
+    token = body.get("token")
+    if not isinstance(token, str) or not token:
+        return json(
+            {"type": "error", "message": "Field 'token' must be a non-empty string."},
+            status=400,
+        )
+
+    released = ctx.preview_store.release_token(token)
+    if released and ctx.executor is None and not ending_runs():
+        numpy_pool.release()
+    return json({"type": "success", "released": released}, status=200)
 
 
 @app.route("/status")
@@ -1260,12 +1666,14 @@ async def sse(request: Request):
     if response is None:
         return
 
-    while True:
-        message = await ctx.queue.get()
-        try:
+    try:
+        # Sanic sends the headers with the first body write, even on an idle stream.
+        await response.send(": connected\n\n")
+        while True:
+            message = await ctx.queue.get()
             await response.send(event_text(message))
-        except CLIENT_GONE:
-            return
+    except CLIENT_GONE:
+        return
 
 
 def log_load_errors(load_errors: list[api.LoadErrorInfo]) -> None:
@@ -1350,7 +1758,8 @@ async def after_server_start(sanic_app: Sanic):
 
 
 @app.after_server_stop
-async def after_server_stop(_sanic_app: Sanic):
+async def after_server_stop(sanic_app: Sanic):
+    AppContext.get(sanic_app).preview_store.close()
     # Load Video's Preview keeps each node's video open between its runs, so stepping
     # through frames needs no new seek; the readers close here. Never imports the video
     # module: without Load Video's node module loaded, no reader was opened.

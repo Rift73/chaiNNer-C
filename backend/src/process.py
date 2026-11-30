@@ -103,6 +103,9 @@ from nodes.utils.utils import split_file_path
 from progress_controller import Aborted, ProgressController, ProgressToken
 from util import combine_sets, timed_supplier, waiting
 
+if typing.TYPE_CHECKING:
+    from preview_store import PreviewRunSession
+
 Output = List[object]
 
 
@@ -417,20 +420,26 @@ def compute_broadcast(
     preview_sizes: Sequence[int] = (),
     kept: KeptBroadcasts | None = None,
     reusable: Collection[int] = (),
+    *,
+    node_id: NodeId | None = None,
+    preview_session: PreviewRunSession | None = None,
 ):
     """The node's broadcast data and types; preview_sizes: the widths of the views that show its large images (a
     seek request's previewSizes; empty: every preview), LargeImageOutput.get_broadcast_data's sizes. kept: the
     node's large image broadcasts made before in the run, reused for the same value (an output is read-only, so its
     previews do not change: a generator's partial outputs are broadcast at its finish, its items and its end) and
     filled with the ones made now at the positions `reusable` (those partial outputs, which the run holds anyway:
-    an entry keeps no image alive that would be freed without it)."""
+    an entry keeps no image alive that would be freed without it). When `preview_session` is given (handle-v1),
+    LargeImageOutputs register immutable outputs for lazy rendering instead of eagerly encoding inline data URLs."""
     data: dict[OutputId, BroadcastData | None] = {}
     types: dict[OutputId, navi.ExpressionJson | None] = {}
     # One node's full-size previews share one budget (numpy_outputs.full_size_previews); the module is loaded
     # whenever a node has a LargeImageOutput.
     module = sys.modules.get("nodes.properties.outputs.numpy_outputs")
     full_size = (
-        {} if module is None else module.full_size_previews(output, node_outputs)
+        {}
+        if module is None or preview_session is not None
+        else module.full_size_previews(output, node_outputs)
     )
     for index, node_output in enumerate(node_outputs):
         try:
@@ -438,6 +447,16 @@ def compute_broadcast(
             large = module is not None and isinstance(
                 node_output, module.LargeImageOutput
             )
+            if preview_session is not None and large and value is not None:
+                assert node_id is not None
+                data[node_output.id] = preview_session.register_large_image(
+                    node_id,
+                    node_output.id,
+                    value,
+                    full_size=bool(getattr(node_output, "full_size", False)),
+                )
+                types[node_output.id] = node_output.get_broadcast_type(value)
+                continue
             known = None if kept is None or not large else kept.get(index)
             # Reused only with the full-size preview this broadcast grants (the node's
             # other images share its budget).
@@ -2055,6 +2074,7 @@ class Executor:
         parent_cache: OutputCache[NodeOutput] | None = None,
         pool_size: int | None = None,
         preview_sizes: Sequence[int] = (),
+        preview_session: PreviewRunSession | None = None,
     ):
         self.id: ExecutionId = id
         self.chain = chain
@@ -2062,6 +2082,7 @@ class Executor:
         self.send_broadcast_data: bool = send_broadcast_data
         # compute_broadcast's preview_sizes (a seek request's previewSizes).
         self.preview_sizes = preview_sizes
+        self.preview_session = preview_session
         self.options: ExecutionOptions = options
         self.node_cache: OutputCache[NodeOutput] = OutputCache(parent=parent_cache)
         self.__broadcasts = LatestBroadcasts()
@@ -3462,7 +3483,13 @@ class Executor:
         def compute_broadcast_data():
             if self.progress.aborted:
                 return None
-            foo = compute_broadcast(output, node.data.outputs, self.preview_sizes)
+            foo = compute_broadcast(
+                output,
+                node.data.outputs,
+                self.preview_sizes,
+                node_id=node.id,
+                preview_session=self.preview_session,
+            )
             if generators is None:
                 return (*foo, {}, {})
             return (
@@ -3486,7 +3513,7 @@ class Executor:
                 "sequenceTypes": sequence_types,
             }
             # A reduced run's (a seek's): the views' widths its previews were made for.
-            if self.preview_sizes:
+            if self.preview_sizes and self.preview_session is None:
                 evant_data["previewSizes"] = list(self.preview_sizes)
             self.queue.put({"event": "node-broadcast", "data": evant_data})
 

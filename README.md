@@ -1,5 +1,8 @@
 # chaiNNer-C
 
+On Windows the interface is the native program in [native/app](native/app/README.md); on Linux it is the Electron
+interface in `src/`. Both run the same Python backend in `backend/src` and the same native layer.
+
 [chaiNNer](https://github.com/chaiNNer-org/chaiNNer) with its CPU image nodes rewritten in C and C++. Same nodes, same
 chains; CPU-heavy chains ran 11 to 86 times faster on our benchmarks.
 
@@ -11,6 +14,7 @@ their work.
 - **Native CPU nodes** that use every core, and AVX2 or AVX-512 when the CPU has them.
 - **TensorRT nodes** for `.engine` files on NVIDIA GPUs, with automatic seamless tiling.
 - **[VOSR 2.0](native/VOSR2.md)** generative upscaling for images and video.
+- **[Kandinsky ImageSR 2.0](native/KANDINSKY.md)** generative upscaling for images.
 - **[VapourSynth](native/VAPOURSYNTH.md)** nodes.
 - **AMD GPUs**: PyTorch on ROCm, ONNX models through MIGraphX.
 - **A current stack**: Python 3.14, NumPy 2, OpenCV 5.
@@ -40,4 +44,5 @@ start.
 
 GPL-3.0 ([`LICENSE`](LICENSE)), as chaiNNer. Third-party code keeps its licenses:
 [adapted algorithms](backend/src/nodes/impl/chainner_native.LICENSE.txt), [vendored libraries](native/third_party),
-[VOSR 2.0](backend/src/vendor/vosr2/NOTICE.md).
+[VOSR 2.0](backend/src/vendor/vosr2/NOTICE.md),
+[Kandinsky ImageSR 2.0](backend/src/vendor/kandinsky_sr/NOTICE.md).

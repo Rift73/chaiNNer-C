@@ -85,15 +85,17 @@ else:
 
 
 @contextmanager
-def file_lock(path: Path, context: NodeContext, waiting_for: str) -> Iterator[None]:
-    """Hold path's lock: other processes, and other threads of this one, wait for it.
-    The operating system releases it when its holder dies, so a file left behind by a
-    killed process is never held."""
+def file_lock(
+    path: Path, context: NodeContext, waiting_for: str, wait_seconds: float = 1200
+) -> Iterator[None]:
+    """Hold path's lock: other processes, and other threads of this one, wait for it,
+    at most `wait_seconds`. The operating system releases it when its holder dies, so a
+    file left behind by a killed process is never held."""
     with path.open("a+b") as lock:
         if lock.tell() == 0:
             lock.write(b"0")
             lock.flush()
-        deadline = time.monotonic() + 1200
+        deadline = time.monotonic() + wait_seconds
         while True:
             context.suspend()
             lock.seek(0)
@@ -212,9 +214,10 @@ class StageLog:
     each stage's start and end are logged, with its duration, and its start is the
     node's progress."""
 
-    def __init__(self, context: NodeContext, label: str):
+    def __init__(self, context: NodeContext, label: str, model: str = "VOSR"):
         self.context = context
         self.label = label
+        self.model = model
         self.unread = b""
         # The running stage: its number, the stage count and when it started
         self.running: tuple[int, int, float] | None = None
@@ -229,7 +232,12 @@ class StageLog:
             self.finish()
             index, total = int(stage[1]), int(stage[2])
             logger.info(
-                "VOSR %s build: stage %d of %d, %s", self.label, index, total, stage[3]
+                "%s %s build: stage %d of %d, %s",
+                self.model,
+                self.label,
+                index,
+                total,
+                stage[3],
             )
             self.context.set_progress((index - 1) / total)
             self.running = (index, total, time.monotonic())
@@ -239,7 +247,8 @@ class StageLog:
         if self.running is not None:
             index, total, started = self.running
             logger.info(
-                "VOSR %s build: stage %d of %d done in %.1f s",
+                "%s %s build: stage %d of %d done in %.1f s",
+                self.model,
                 self.label,
                 index,
                 total,
@@ -258,12 +267,15 @@ def compile_worker(
     label: str = "TensorRT",
     limit: int = 1200,
     arguments: Sequence[str] = (),
+    model: str = "VOSR",
+    free_bytes: int = 5_500_000_000,
 ) -> None:
     """Run a stage compiler, a file next to this module or at a given path: worker
     <source> <directory> <gpu> <cache> [arguments], for at most `limit` seconds. The
     cache folder, the parent of every building-* directory, keeps the worker's TensorRT
     timing cache (vosr2_trt_compile.timing_cache), which only builds that hold the
-    folder's lock read or write. `label` names the compiler in messages."""
+    folder's lock read or write. `model` and `label` name the compiler in messages;
+    it starts only with `free_bytes` of GPU memory free."""
     script = worker if isinstance(worker, Path) else Path(__file__).with_name(worker)
     with torch.cuda.device(device):
         index = torch.cuda.current_device()
@@ -272,7 +284,7 @@ def compile_worker(
         usage = get_vram_usage(index)
         if usage is None:
             raise RuntimeError(
-                f"VOSR {label} compilation requires working GPU memory monitoring."
+                f"{model} {label} compilation requires working GPU memory monitoring."
             )
         return usage
 
@@ -280,9 +292,9 @@ def compile_worker(
     memory = usage.total
     # Compilation creates a second CUDA context and temporarily resident weights.
     # Refuse insufficient headroom before a large non-torch allocation can happen.
-    if usage.used + 5_500_000_000 >= memory:
+    if usage.used + free_bytes >= memory:
         raise RuntimeError(
-            f"Not enough free GPU memory to compile VOSR {label}. "
+            f"Not enough free GPU memory to compile {model} {label}. "
             "Close other GPU workloads and run again."
         )
     environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
@@ -303,10 +315,10 @@ def compile_worker(
     process = None
     started = time.monotonic()
     log_path = directory / "build.log"
-    logger.info("Compiling VOSR %s once; progress and errors: %s", label, log_path)
+    logger.info("Compiling %s %s once; progress and errors: %s", model, label, log_path)
     try:
         with log_path.open("wb") as log, log_path.open("rb") as progress:
-            stages = StageLog(context, label)
+            stages = StageLog(context, label, model)
             process = subprocess.Popen(
                 [
                     str(executable),
@@ -336,21 +348,23 @@ def compile_worker(
                 stages.read(progress.read())
                 if current_usage().used >= memory - 100_000_000:
                     raise RuntimeError(
-                        f"VOSR {label} compilation filled the GPU memory. "
+                        f"{model} {label} compilation filled the GPU memory. "
                         "Close other GPU workloads and run again."
                     )
                 if time.monotonic() - started > limit:
                     raise TimeoutError(
-                        f"VOSR {label} compilation exceeded {limit // 60} minutes."
+                        f"{model} {label} compilation exceeded {limit // 60} minutes."
                     )
                 time.sleep(0.05)
             # What the worker printed after the last look, before it exited
             stages.read(progress.read())
         if process.returncode:
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:]
-            raise RuntimeError(f"VOSR {label} compilation failed:\n{tail}")
+            raise RuntimeError(f"{model} {label} compilation failed:\n{tail}")
         stages.finish()
-        logger.info("VOSR %s build: done in %.0f s", label, time.monotonic() - started)
+        logger.info(
+            "%s %s build: done in %.0f s", model, label, time.monotonic() - started
+        )
     finally:
         job.close()
         if process is not None:
@@ -372,10 +386,12 @@ def ensure_engine_set(
     *,
     stages: Sequence[str] | None = None,
     compression: bool = True,
+    model: str = "VOSR",
 ) -> Path:
     """Caller owns the cache lock. Publish a set only after every stage is validated.
     `stages` names the set's plans (default: the TensorRT engines' STAGES), which it
-    keeps compressed unless `compression` is off (a plan loaded from its file)."""
+    keeps compressed unless `compression` is off (a plan loaded from its file).
+    `model` names the model in messages."""
     from .vosr2_trt_models import STAGES
     from .vosr2_trt_pipeline import release_full_session
 
@@ -402,16 +418,16 @@ def ensure_engine_set(
             valid = False
         if valid:
             if compression and manifest.get("compression") != "zstd":
-                compress_set(destination, manifest, stages)
+                compress_set(destination, manifest, stages, model)
             return destination
-        set_aside(destination, label)
+        set_aside(destination, label, model)
     release_full_session(context.node_id)
     torch.cuda.empty_cache()
     destination.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="building-", dir=root) as work:
         directory = Path(work).resolve()
         if not directory.is_relative_to(root.resolve()):
-            raise RuntimeError("VOSR build directory escaped its cache.")
+            raise RuntimeError(f"{model} build directory escaped its cache.")
         try:
             compile_into(directory)
             validation = json.loads(
@@ -421,7 +437,7 @@ def ensure_engine_set(
                 validation["engines"][name] != file_hash(directory / f"{name}.plan")
                 for name in stages
             ):
-                raise RuntimeError(f"VOSR {label} stages changed after validation.")
+                raise RuntimeError(f"{model} {label} stages changed after validation.")
             if not compression:
                 for name in stages:
                     os.replace(plain(directory, name), plain(destination, name))
@@ -509,7 +525,9 @@ def unused_reason(path: Path, identity: dict) -> str | None:
     return f"another version's set, unused for {days:.0f} days"
 
 
-def remove_unused_sets(root: Path, current: Path, identity: dict) -> None:
+def remove_unused_sets(
+    root: Path, current: Path, identity: dict, model: str = "VOSR"
+) -> None:
     """Caller owns root's cache lock and has just validated `current`, the set of
     `identity`, which this marks used. Delete the sets of other versions unused for
     UNUSED_DAYS, sets moved aside and the folders of interrupted builds and migrations;
@@ -550,14 +568,18 @@ def remove_unused_sets(root: Path, current: Path, identity: dict) -> None:
         if not target.exists():
             freed += size
     if freed:
-        logger.info("Freed %.1f GB of unused VOSR engines in %s", freed / 1e9, root)
+        logger.info(
+            "Freed %.1f GB of unused %s engines in %s", freed / 1e9, model, root
+        )
 
 
-def compress_set(destination: Path, manifest: dict, stages: Sequence[str]) -> None:
+def compress_set(
+    destination: Path, manifest: dict, stages: Sequence[str], model: str = "VOSR"
+) -> None:
     """Compress a verified set of plain plans in place. Its manifest switches only once
     every plan is compressed, and the plain plans go after it, so an interrupted
     conversion leaves the plain set valid."""
-    logger.info("Compressing the cached VOSR engines in %s", destination)
+    logger.info("Compressing the cached %s engines in %s", model, destination)
     engines = {}
     for name in stages:
         target = compressed(destination, name)

@@ -95,7 +95,7 @@ label = "Darker-than-around mask (flat_mask)"
 labels = { radius = "Area size", thr = "Threshold", gauss = "Gaussian area" }
 
 [method."deblock.Deblock"]
-family = "Denoise"
+family = "Deblock"
 label = "Deblock, H.264 filter (Deblock)"
 labels = { quant = "Strength", aoffset = "Edge detection offset", boffset = "Strength offset", opt = "CPU code path" }
 

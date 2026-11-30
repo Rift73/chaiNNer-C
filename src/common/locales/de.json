@@ -25,6 +25,31 @@
       "unableToProcessNodes": "Backend-Knoten können nicht verarbeitet werden."
     }
   },
+  "execution": {
+    "modifiedWhileRunning": "Du bearbeitest die Kette während der Ausführung. Die laufende Ausführung bleibt unverändert.",
+    "modifiedWhilePaused": "Du bearbeitest die Kette bei pausierter Ausführung. Nach dem Fortsetzen läuft die Ausführung unverändert weiter.",
+    "noEffectiveNodes": "Es gibt keine Knoten mit Wirkung. Versuchen Sie, Bilder/Dateien anzuzeigen oder auszugeben.",
+    "allNodesDisabled": "Alle Knoten sind deaktiviert. Es gibt keine Knoten zum Ausführen.",
+    "noNodes": "Es gibt keine Knoten zum Ausführen.",
+    "invalidNodes": "Der Editor enthält ungültige Knoten. Bitte beheben Sie diese vor dem Ausführen.",
+    "previousStillRunning": "Start nicht möglich, da noch ein vorheriger Executor läuft.",
+    "unexpectedErrorDetail": "Ein unerwarteter Fehler ist aufgetreten: {{error}}",
+    "unexpectedError": "Ein unerwarteter Fehler ist aufgetreten."
+  },
+  "chain": {
+    "opensOnceLoaded": "{{path}} wird geöffnet, sobald chaiNNer alle seine Knoten geladen hat.",
+    "fileInvalidConnectionsTitle": "Datei enthält ungültige Verbindungen",
+    "fileInvalidConnections": "Die Datei, die Sie öffnen möchten, enthält {{count}} Verbindung(en), die nicht zu ihren Knoten passen: eine Eingabe oder Ausgabe, die der Knoten nicht hat, eine zweite Verbindung in eine Eingabe oder eine Schleife. Die Datei wird jetzt ohne sie geladen und als ungespeichert markiert; beim Speichern werden sie aus der Datei entfernt.",
+    "fileInvalidNodesTitle": "Datei enthält ungültige Knoten",
+    "fileInvalidNodes": "Die Datei, die Sie öffnen möchten, enthält {{count}} Knoten, die auf Ihrem System nicht verfügbar sind:\n\n{{nodes}}\n\nPrüfen Sie im Abhängigkeitsmanager, ob Abhängigkeiten fehlen; Knoten aus einer anderen chaiNNer-Version existieren hier möglicherweise nicht. Die Datei wird jetzt ohne diese Knoten geladen und als ungespeichert markiert; beim Speichern werden sie aus der Datei entfernt.",
+    "unableToOpenFile": "Datei {{path}} kann nicht geöffnet werden\n\n{{error}}",
+    "unavailableNodesTitle": "Kette enthält nicht verfügbare Knoten",
+    "unavailableNodes": "Die Kette enthält {{count}} Knoten, die auf Ihrem System jetzt nicht verfügbar sind:\n\n{{nodes}}\n\nPrüfen Sie im Abhängigkeitsmanager, ob Abhängigkeiten fehlen. Die Kette ist jetzt ohne diese Knoten und als ungespeichert markiert; beim Speichern werden sie aus der Datei entfernt.",
+    "invalidConnectionsTitle": "Kette enthält ungültige Verbindungen",
+    "invalidConnections": "Die Kette enthält {{count}} Verbindung(en), die jetzt nicht mehr zu ihren Knoten passen (eine Eingabe oder Ausgabe, die der Knoten nicht mehr hat). Die Kette ist jetzt ohne sie und als ungespeichert markiert; beim Speichern werden sie aus der Datei entfernt.",
+    "clipboardInvalidNodesTitle": "Zwischenablage enthält ungültige Knoten",
+    "clipboardInvalidNodes": "Die kopierte Kette enthält {{count}} Knoten, die auf Ihrem System nicht verfügbar sind:\n\n{{nodes}}\n\nPrüfen Sie im Abhängigkeitsmanager, ob Abhängigkeiten fehlen; Knoten aus einer anderen chaiNNer-Version existieren hier möglicherweise nicht. Die Kette wurde ohne diese Knoten eingefügt."
+  },
   "header": {
     "alpha": "Alpha",
     "pause": "Pause",
@@ -42,7 +67,24 @@
     "viewReleaseOnGitHub": "Release auf GitHub anzeigen",
     "downloadFromWebsite": "Von chaiNNer.app herunterladen",
     "ignoreUpdate": "Update ignorieren",
-    "viewUpdate": "Update anzeigen"
+    "viewUpdate": "Update anzeigen",
+    "checkForUpdates": "Nach Updates suchen",
+    "upToDate": "Sie sind auf dem neuesten Stand: chaiNNer-C v{{version}}.",
+    "developmentBuildUpdates": "Dies ist ein Entwicklungs-Build: Nur eine neuere Version gilt als Update.",
+    "couldNotCheckForUpdates": "Die Suche nach Updates ist fehlgeschlagen: {{error}}",
+    "updateAvailableOpenRelease": "Es ist ein Update verfügbar: {{version}}. Möchten Sie die Release-Seite öffnen?",
+    "ignoreRelease": "Für dieses Release nicht mehr anzeigen",
+    "openReleasePage": "Release-Seite öffnen",
+    "updateAvailableInstall": "Es ist ein Update verfügbar: {{version}}. „Jetzt aktualisieren“ lädt es herunter und installiert es, danach startet chaiNNer-C neu; Ihre Einstellungen und installierten Pakete bleiben erhalten.",
+    "updateDownloading": "{{version}} wird heruntergeladen: {{percentage}} %. Danach schließt sich chaiNNer-C, installiert das Update und startet neu.",
+    "updateNow": "Jetzt aktualisieren",
+    "updateFailedTitle": "Update nicht installiert",
+    "updateFailed": "Aktualisierung fehlgeschlagen: {{error}}",
+    "updateInstalledTitle": "Aktualisiert",
+    "updateInstalled": "chaiNNer-C wurde auf {{release}} aktualisiert.",
+    "updateInstallFailed": "Das Update auf {{release}} konnte nicht installiert werden: {{message}} Die zugehörige ZIP-Datei liegt unter {{zip}}.",
+    "updateResultUnreadableTitle": "Update-Ergebnis nicht gelesen",
+    "updateResultUnreadable": "Das Ergebnis des letzten Updates konnte nicht gelesen werden. Das Protokoll in {{folder}} nennt den Grund."
   },
   "inputs": {
     "copyInputOverrideId": "Eingabe-Override-ID kopieren",
@@ -51,7 +93,9 @@
       "copyFullDirectoryPath": "Vollständigen Verzeichnispfad kopieren",
       "openInFileExplorer": "Im Datei-Explorer öffnen",
       "selectDirectory": "Verzeichnis auswählen...",
-      "clickToSelect": "Klicken zum Auswählen..."
+      "clickToSelect": "Klicken zum Auswählen...",
+      "onlyOneDirectory": "{{label}} akzeptiert nur ein Verzeichnis.",
+      "dropDirectory": "Ziehen Sie ein Verzeichnis auf {{label}}, keine Datei."
     },
     "extractValueIntoNode": "Wert in Knoten extrahieren",
     "file": {
@@ -78,12 +122,47 @@
     },
     "rgbHex": {
       "hex": "Hex"
+    },
+    "videoSeek": {
+      "firstFrame": "Erstes Frame (Pos1)",
+      "frameBack": "Vorheriges Frame (Links)",
+      "frameForward": "Nächstes Frame (Rechts)",
+      "in": "Start setzen",
+      "lastFrame": "Letztes Frame (Ende)",
+      "loopRunsAllItems": "„Dieses Frame ausführen“ ist hier aus: Eine Schleifenquelle ohne Suchleiste (z. B. Bilder laden) speist ebenfalls diese Ansicht.",
+      "out": "Ende setzen",
+      "runThisFrame": "Dieses Frame ausführen",
+      "secondBack": "1 Sekunde zurück (Umschalt+Links)",
+      "secondForward": "1 Sekunde vor (Umschalt+Rechts)",
+      "setIn": "Frame-Bereich hier beginnen",
+      "setOut": "Frame-Bereich hier beenden",
+      "tenBack": "10 Frames zurück (Umschalt+Links)",
+      "tenForward": "10 Frames vor (Umschalt+Rechts)",
+      "waitingForVideo": "Die Suchleiste funktioniert, sobald der Knoten das Video gelesen hat.",
+      "waitingForVideos": "Die Suchleiste funktioniert, sobald die Knoten vor diesem ihre Videos gelesen haben."
+    },
+    "dropdown": {
+      "search": "Suchen...",
+      "noMatchingOptions": "Keine passenden Optionen."
     }
   },
   "outputs": {
     "largeImage": {
+      "backgroundBlack": "Hintergrund: Schwarz",
+      "backgroundTheme": "Hintergrund: Designfarbe",
+      "backgroundWhite": "Hintergrund: Weiß",
+      "close": "Schließen (Esc)",
+      "compareA": "Bild links der Teilung (A)",
+      "compareB": "Bild rechts der Teilung (B)",
+      "fit": "An Fenster anpassen (Doppelklick)",
+      "fullscreen": "Vollbild (F)",
       "imageNotAvailable": "Bild nicht verfügbar.",
-      "imagePreviewFailed": "Bildvorschau konnte nicht geladen werden, wahrscheinlich nicht unterstützter Dateityp."
+      "imagePreviewFailed": "Bildvorschau konnte nicht geladen werden, wahrscheinlich nicht unterstützter Dateityp.",
+      "maximize": "Maximieren",
+      "realSize": "Originalgröße",
+      "split": "Teilung zwischen A und B",
+      "swap": "A und B vertauschen",
+      "zoomOfPreview": "{{percent}} % (Vorschau {{width}} px)"
     },
     "model": {
       "modelNotAvailable": "Modelldaten nicht verfügbar."
@@ -188,8 +267,14 @@
     "checkingPython": "Systemumgebung wird auf gültiges Python geprüft...",
     "downloadingPython": "Integriertes Python wird heruntergeladen...",
     "extractingPython": "Heruntergeladene Dateien werden entpackt...",
+    "waitingForPython": "Warten, bis ein anderes chaiNNer-C die Installation von Python abgeschlossen hat...",
     "loading": "Laden...",
-    "startingBackend": "Backend-Prozess wird gestartet..."
+    "startingBackend": "Backend-Prozess wird gestartet...",
+    "proxyHint": "Der Download verwendet die Proxy-Einstellungen Ihres Systems oder HTTPS_PROXY, falls gesetzt.",
+    "errorLabel": "Fehler:",
+    "installFailedTitle": "Ein Paket konnte nicht aktualisiert werden",
+    "installFailed": "{{packages}} konnte(n) nicht installiert werden, daher läuft chaiNNer mit der älteren Version: Modelle, die die neue benötigen (z. B. RSR), werden nicht geladen. Beim nächsten Start wird es erneut versucht.",
+    "installProxyHint": "Es wird Internetzugang benötigt; ein Proxy muss in HTTPS_PROXY gesetzt sein."
   },
   "typeTags": {
     "optional": "optional"
@@ -213,7 +298,8 @@
     "eta": "ETA:",
     "outdated": "Veraltet",
     "paused": "Pausiert",
-    "finished": "Fertig"
+    "finished": "Fertig",
+    "onlyOneFile": "{{label}} akzeptiert nur eine Datei."
   },
   "timer": {
     "executionTook": "Die Ausführung dauerte ungefähr {{duration}}."
@@ -235,6 +321,7 @@
     "dutch": "Nederlands",
     "polish": "Polski",
     "turkish": "Türkçe",
+    "ukrainian": "Українська",
     "hindi": "हिन्दी",
     "brazilianPortuguese": "Português (Brasil)"
   },
@@ -299,6 +386,175 @@
     "brackets": {
       "open": "[",
       "close": "]"
+    },
+    "updatesAvailableDescription": "Es gibt {{count}} Pakete mit verfügbaren Abhängigkeitsupdates.",
+    "failedToInstall": "{{name}} konnte nicht installiert werden",
+    "failedToUninstall": "{{name}} konnte nicht deinstalliert werden"
+  },
+  "filterLibrary": {
+    "addFile": {
+      "explain": "Fügen Sie ein VapourSynth-Plugin (.dll), ein Python-Skript (.py), ein Archiv (.zip, .7z, .rar) oder einen eigenen Ordner als ein Paket hinzu: Wählen Sie es aus oder ziehen Sie es auf dieses Fenster. Es wird zuerst geprüft und testweise geladen; danach wählen Sie, wohin seine Funktionen kommen, wie bei einer Installation aus der Bibliothek.",
+      "pick": "Datei auswählen...",
+      "pickFolder": "Ordner hinzufügen...",
+      "pickFolderTitle": "Einen Ordner als ein Paket hinzufügen",
+      "pickTitle": "Plugin, Skript oder Archiv hinzufügen",
+      "refused": "Weder Plugin (.dll), Skript (.py), Archiv noch Ordner: {{files}}",
+      "types": {
+        "all": "Plugins, Skripte und Archive",
+        "archive": "Archiv",
+        "plugin": "VapourSynth-Plugin",
+        "script": "Python-Skript"
+      }
+    },
+    "backend": {
+      "starting": "Das Backend startet. Der Katalog wird geladen, sobald es bereit ist.",
+      "waiting": "Warten auf das Backend..."
+    },
+    "card": {
+      "cannotRun": "Kann nicht ausgeführt werden",
+      "install": "Installieren",
+      "installed": "Installiert",
+      "modified": "Installiert (geändert)",
+      "provided": "Enthalten",
+      "update": "Aktualisieren",
+      "versions": "{{installed}} installiert, {{latest}} verfügbar"
+    },
+    "details": {
+      "category": "Kategorie",
+      "favourite": "Favorit",
+      "goesTo": "Ziel",
+      "goesToLater": "Sie wählen den Knoten nach dem Download aus.",
+      "goesToSuggested": "{{node}} (Vorschlag; Sie wählen nach dem Download)",
+      "loading": "Der Katalog wird geladen.",
+      "needs": "Benötigt",
+      "needsNothing": "Nichts weiter",
+      "noCatalog": "Der Katalog konnte nicht geladen werden.",
+      "none": "Kein Filter passt.",
+      "version": "Version",
+      "website": "Website öffnen",
+      "websiteFailed": "{{url}} konnte nicht geöffnet werden (Fehler {{code}})."
+    },
+    "errors": {
+      "already_provided": "chaiNNer-C stellt dieses Plugin bereits bereit.",
+      "bad_layout": "Die Datei mit dem Knotenlayout kann nicht gelesen werden.",
+      "bad_record": "Die Aufzeichnung der installierten Filter ist beschädigt.",
+      "bad_reply": "Die Antwort des Backends konnte nicht gelesen werden.",
+      "busy": "Ein anderer Auftrag der Filterbibliothek läuft. Warten Sie, bis er beendet ist.",
+      "busy_recovery": "Eine unvollständige Installation wird rückgängig gemacht. Starten Sie chaiNNer-C neu, um sie abzuschließen.",
+      "busy_run": "Eine Kette wird ausgeführt. Stoppen Sie sie oder warten Sie, bis sie beendet ist, und versuchen Sie es dann erneut.",
+      "cancelled": "Die Installation wurde abgebrochen.",
+      "download_failed": "Der Download ist fehlgeschlagen.",
+      "extract_failed": "Der Download konnte nicht entpackt werden.",
+      "forbidden": "Die Filterbibliothek hat die Anfrage abgelehnt: Sie stammt nicht von chaiNNer-C.",
+      "hash_mismatch": "Der Download stimmt nicht mit der Prüfsumme des Katalogs überein und wurde daher nicht installiert.",
+      "in_use": "Eine Datei wird von einem anderen Programm verwendet. Schließen Sie die Vorschauen und versuchen Sie es erneut.",
+      "load_failed": "VapourSynth konnte das Plugin nicht laden.",
+      "name_taken": "Ein Knoten mit diesem Namen existiert bereits.",
+      "notReady": "Das Backend ist nicht bereit, oder ein anderer Auftrag läuft.",
+      "stale_layout": "Das Knotenlayout hat sich inzwischen geändert. Öffnen Sie die Bibliothek erneut und wiederholen Sie den Schritt.",
+      "transport": "Das Backend war nicht erreichbar.",
+      "unknown": "Das Backend hat einen Fehler gemeldet.",
+      "unsupported": "Dieses Paket kann mit diesem VapourSynth nicht ausgeführt werden."
+    },
+    "job": {
+      "cancel": "Wird abgebrochen...",
+      "catalog": "Katalog wird geladen...",
+      "commit": "Installation läuft; die Knotenliste wird neu geladen...",
+      "discard": "Download wird verworfen...",
+      "layout": "Knotenlayout wird geladen...",
+      "remove": "Wird entfernt...",
+      "setLayout": "Knotenlayout wird gespeichert...",
+      "stage": "Wird heruntergeladen, geprüft und testweise geladen...",
+      "update": "Das Update wird heruntergeladen, geprüft und testweise geladen..."
+    },
+    "manage": {
+      "chainUses": "Die offene Kette verwendet {{functions}}: Prüfen Sie diese Knoten nach dem Speichern.",
+      "confirmDelete": "Knoten {{name}} löschen?",
+      "confirmDeleteEntries": "Knoten {{name}} löschen? Seine Einträge ({{others}}) gehen zurück in die Knoten, in denen chaiNNer-C sie mitliefert.",
+      "confirmHide": "Die offene Kette verwendet {{name}}. Ausgeblendet erscheint es nicht mehr in der Methodenliste des Knotens.",
+      "confirmMove": "Die offene Kette verwendet {{name}}. Nach dem Verschieben bietet sein Knoten es nicht mehr an.",
+      "confirmRemove": "Filterpaket {{name}} entfernen?",
+      "confirmRemoveOthers": "Filterpaket {{name}} entfernen? Diese Einträge werden mit entfernt: {{others}}.",
+      "continue": "Fortfahren",
+      "create": "Erstellen",
+      "deleteNode": "Knoten löschen",
+      "fromPackage": "aus {{package}}",
+      "hidden": "ausgeblendet",
+      "hide": "Ausblenden",
+      "loading": "Das Knotenlayout wird geladen.",
+      "moveTo": "Verschieben nach...",
+      "newNode": "Neuer Knoten",
+      "newNodeName": "Name des neuen Knotens:",
+      "removeFilter": "Filter entfernen",
+      "rename": "Umbenennen",
+      "renameEntry": "Eintrag umbenennen",
+      "renameEntryName": "Name in der Methodenliste des Knotens (leer: Standard):",
+      "renameNode": "Knoten umbenennen",
+      "renameNodeName": "Neuer Name des Knotens:",
+      "saved": "Gespeichert. Die Knotenliste wurde neu geladen.",
+      "search": "Einträge nach Name oder Funktions-ID suchen",
+      "searchResults": "Passende Einträge",
+      "show": "Einblenden",
+      "toAnyFunction": "Filter zu Any Function",
+      "yours": "eigene"
+    },
+    "nodeSearch": {
+      "addFilter": "Filter hinzufügen...",
+      "available": "Zur Installation verfügbar"
+    },
+    "place": {
+      "done": "Installiert: {{packages}}.",
+      "hide": "Ausblenden",
+      "install": "Installieren",
+      "keepsPlace": "Bereits platziert: Es behält seinen Knoten, Namen und seine Sichtbarkeit.",
+      "needsName": "Geben Sie einen Namen mit einem Buchstaben oder einer Ziffer ein.",
+      "newNode": "Neuer Knoten...",
+      "newNodeName": "Name des neuen Knotens",
+      "reserved": "Ein integrierter Knoten hat diesen Namen.",
+      "summary": "{{packages}}: {{count}} Funktionen gefunden",
+      "taken": "Ein anderer Knoten hat diesen Namen.",
+      "title": "Wohin soll es?"
+    },
+    "reasons": {
+      "api3": "Für ein älteres VapourSynth erstellt",
+      "api_too_new": "Für ein neueres VapourSynth erstellt",
+      "crashed": "Beim Laden abgestürzt",
+      "no_build": "Kein Build für dieses System",
+      "no_plugin": "Enthält kein Plugin",
+      "not_a_plugin": "Kein VapourSynth-Plugin",
+      "other": "Hier nicht ausführbar ({{reason}})",
+      "provided": "Bereits von chaiNNer-C bereitgestellt",
+      "timeout": "Das Laden hat zu lange gedauert",
+      "unknown": "Mit diesem VapourSynth nicht ausführbar"
+    },
+    "remove": {
+      "button": "Entfernen",
+      "confirm": "Entfernen",
+      "done": "Entfernt: {{packages}}.",
+      "neededBy": "Kann nicht entfernt werden",
+      "neededByText": "{{packages}} benötigen es. Entfernen Sie diese zuerst.",
+      "question": "{{packages}} entfernen? Die Funktionen seiner Knoten gehen verloren, und eine Kette, die sie verwendet, zeigt sie als fehlend an.",
+      "unusedDependencies": "Auch entfernen, was nur dieses Paket benötigte: {{packages}}"
+    },
+    "retry": "Erneut versuchen",
+    "search": "Nach Name, Kategorie oder Funktion suchen",
+    "shelves": {
+      "all": "Alle",
+      "favourites": "Favoriten",
+      "installed": "Installiert",
+      "recent": "Zuletzt",
+      "uncategorised": "Sonstige"
+    },
+    "stage": {
+      "error": "Benötigt Aufmerksamkeit",
+      "leftOut": "Funktionen ohne Clip-Rückgabe werden ausgelassen",
+      "missingRequirement": "Benötigt {{requirement}}, das nicht installiert ist"
+    },
+    "title": "Filterbibliothek",
+    "views": {
+      "addFile": "Datei hinzufügen",
+      "library": "Bibliothek",
+      "manage": "Verwalten"
     }
   },
   "note": {
@@ -340,8 +596,10 @@
     "unlock": "Entsperren",
     "lock": "Sperren",
     "refreshPreview": "Vorschau aktualisieren",
+    "previewClip": "Vorschau",
     "delete": "Löschen",
-    "openDocumentation": "Dokumentation öffnen"
+    "openDocumentation": "Dokumentation öffnen",
+    "clear": "Leeren"
   },
   "nodesMenu": {
     "copy": "Kopieren",
@@ -377,7 +635,9 @@
       "typeIs": "<name>{{name}}</name> ist {{type}}.",
       "typeIsNot": "<name>{{name}}</name> ist nicht {{type}}.",
       "typeIsOfType": "<name>{{name}}</name> ist vom Typ <type/>.",
-      "typeIsNotOfType": "<name>{{name}}</name> ist nicht vom Typ <type/>."
+      "typeIsNotOfType": "<name>{{name}}</name> ist nicht vom Typ <type/>.",
+      "iteratedBy": "<name>{{name}}</name> wird von <name>{{source}}</name> iteriert.",
+      "notIteratedBy": "<name>{{name}}</name> wird nicht von <name>{{source}}</name> iteriert."
     },
     "nodeDocs": {
       "optional": "optional",
@@ -397,5 +657,60 @@
     "nodesList": {
       "noNodesFound": "Keine Knoten gefunden"
     }
+  },
+  "backendFailure": {
+    "unexpectedErrorTitle": "Unerwarteter Fehler",
+    "unexpectedError": "Das Python-Backend ist auf einen unerwarteten Fehler gestoßen. chaiNNer wird jetzt beendet. Fehler: {{error}}",
+    "exitCode": "Exit-Code {{code}}",
+    "signal": "Signal {{signal}}",
+    "lastOutput": "Letzte Ausgabe:",
+    "unableToStart": "Das Backend konnte nicht gestartet werden",
+    "stoppedWhileStarting": "Das Python-Backend wurde beim Start von chaiNNer beendet ({{status}}). chaiNNer wird jetzt beendet.",
+    "fullLog": "Das vollständige Protokoll befindet sich in {{folder}}."
+  },
+  "menu": {
+    "developmentBuild": "(Entwicklungs-Build)",
+    "checkForUpdates": "Nach Updates suchen...",
+    "file": "Datei",
+    "new": "Neu",
+    "open": "Öffnen...",
+    "openRecent": "Zuletzt geöffnet",
+    "noRecentEntries": "Keine Einträge",
+    "clearRecent": "Zuletzt geöffnete leeren",
+    "save": "Speichern",
+    "saveAs": "Speichern unter...",
+    "exportForSharing": "Zum Teilen exportieren",
+    "exportViewportPng": "Ansicht als PNG exportieren",
+    "exportViewportClipboard": "Ansicht in die Zwischenablage exportieren",
+    "filterLibrary": "Filterbibliothek...",
+    "exit": "Beenden",
+    "edit": "Bearbeiten",
+    "undo": "Rückgängig",
+    "redo": "Wiederholen",
+    "cut": "Ausschneiden",
+    "duplicateWithConnections": "Mit Verbindungen duplizieren",
+    "formatChain": "Kette formatieren",
+    "view": "Ansicht",
+    "reload": "Neu laden",
+    "forceReload": "Neu laden erzwingen",
+    "actualSize": "Originalgröße",
+    "zoomIn": "Vergrößern",
+    "zoomOut": "Verkleinern",
+    "toggleFullScreen": "Vollbild umschalten",
+    "help": "Hilfe",
+    "openHomepage": "chaiNNers Startseite öffnen",
+    "openGitHub": "chaiNNers GitHub-Seite öffnen",
+    "joinDiscord": "chaiNNers Discord-Server beitreten",
+    "about": "Über chaiNNer",
+    "releaseNotes": "Versionshinweise",
+    "collectSystemInformation": "Systeminformationen sammeln",
+    "reportIssue": "Fehler melden oder Funktion vorschlagen",
+    "previewFitImage": "Bild einpassen",
+    "previewActualPixels": "Tatsächliche Pixel (1:1)",
+    "previewCycleBackdrop": "Hintergrund wechseln",
+    "previewAutoFollow": "Ausgabe automatisch verfolgen",
+    "previewOutput": "Ausgabe #{{id}}",
+    "previewClear": "Vorschau leeren",
+    "previewHide": "Vorschaubereich ausblenden"
   }
 }

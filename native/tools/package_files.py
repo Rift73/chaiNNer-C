@@ -18,11 +18,13 @@ from packaging.utils import canonicalize_name
 
 # Git-ignored build outputs that ship inside backend/src. chainner_ext's tracked
 # __init__.py and __init__.pyi ship as git lists them. VOSR's TensorRT plugin is
-# an optional target of the native build (native/README.md, Build), so it ships
-# when it was built. The TensorRT runner (native/trt_runner) builds from the same
-# TensorRT and CUDA roots, its VapourSynth plugin only with VapourSynth's headers:
-# both ship when built and are never required, since the runner stays off unless
-# CHAINNER_C_TRT_RUNNER=1 (nodes/impl/tensorrt/runner.py).
+# an optional target of the native build (native/README.md, Build), but a package
+# without it is refused unless ALLOW_NO_VOSR_PLUGIN is set (backend_inventory).
+# The TensorRT runner (native/trt_runner) builds from the same TensorRT and CUDA
+# roots, its VapourSynth plugin only with VapourSynth's headers: both ship when
+# built and are never required, since a build without them runs TensorRT on the
+# Python paths (nodes/impl/tensorrt/runner.py: AI Upscale uses the plugin by
+# default, the Upscale Image node uses the module only with CHAINNER_C_TRT_RUNNER=1).
 RUNNER_BINARIES = frozenset(
     {
         "nodes/impl/tensorrt/_chainner_trt.pyd",

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Sequence
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 import cv2
 import numpy as np
@@ -17,6 +17,14 @@ from ...impl.native_graph import graph
 from ...impl.resize import ResizeFilter, resize
 from ...utils.format import format_image_with_channels
 from ...utils.utils import get_h_w_c, round_half_up
+
+
+class PreviewTierSpec(TypedDict):
+    """Metadata of one lazily fetchable preview tier (handle-v1)."""
+
+    width: int
+    height: int
+    format: Literal["png", "jpeg"]
 
 
 class LargeImageBroadcast(TypedDict):
@@ -199,6 +207,52 @@ def full_size_previews(
     return granted
 
 
+def preview_tier_specs(
+    h: int, w: int, c: int, full_size: bool = False
+) -> list[PreviewTierSpec]:
+    """The legal preview tiers for an h x w x c image, ordered largest first to match
+    stock LargeImageOutput dimensions, full-size eligibility, alpha, and lossless 1:1
+    conventions, with exactly one entry per (width, height) dimensional tier."""
+    if h <= 0 or w <= 0 or c not in (1, 3, 4):
+        return []
+    full = full_size and full_size_cost(h, w) > 0
+    tiers: list[PreviewTierSpec] = []
+    seen: set[tuple[int, int]] = set()
+    if full:
+        seen.add((w, h))
+        tiers.append({"width": w, "height": h, "format": "png"})
+    for n, (th, tw) in enumerate(preview_shapes(h, w)):
+        if (tw, th) in seen:
+            continue
+        seen.add((tw, th))
+        lossless = n == 0 and not full
+        fmt: Literal["png", "jpeg"] = "png" if (c > 3 or lossless) else "jpeg"
+        tiers.append({"width": tw, "height": th, "format": fmt})
+    return tiers
+
+
+def preview_encode_bytes(
+    img: np.ndarray, shape: tuple[int, int], lossless: bool = False
+) -> tuple[bytes, Literal["png", "jpeg"], np.ndarray]:
+    """
+    The image as raw PNG/JPEG preview bytes of `shape` (height, width; a preview_shapes
+    entry, or its own for the full-size one), resized when it has another, plus its
+    format ("png" or "jpeg") and the resized array for chaining smaller tiers.
+    """
+    h, w, c = get_h_w_c(img)
+    if (h, w) != shape:
+        img = resize(img, (shape[1], shape[0]), ResizeFilter.BOX)
+    is_png = c > 3 or lossless
+    ext = ".png" if is_png else ".jpg"
+    fmt: Literal["png", "jpeg"] = "png" if is_png else "jpeg"
+    ok, encoded_img = cv2.imencode(ext, to_uint8(img, normalized=True))
+    if not ok:
+        raise RuntimeError(
+            f"Failed to encode {fmt.upper()} preview of size {shape[1]}x{shape[0]}"
+        )
+    return (encoded_img.tobytes(), fmt, img)
+
+
 def preview_encode(
     img: np.ndarray, shape: tuple[int, int], lossless: bool = False
 ) -> tuple[str, np.ndarray]:
@@ -206,13 +260,42 @@ def preview_encode(
     The image as a preview of `shape` (height, width; a preview_shapes entry, or its own for the full-size one),
     resized when it has another, so the preview loads faster and doesn't lag the UI
     """
+    encoded_bytes, fmt, resized = preview_encode_bytes(img, shape, lossless=lossless)
+    url_format = "png" if fmt == "png" else "jpg"
+    base64_img = base64.b64encode(encoded_bytes).decode("utf8")
+    return (f"data:image/{url_format};base64,{base64_img}", resized)
+
+
+def encode_preview_tier(
+    img: np.ndarray, width: int, height: int, full_size: bool = False
+) -> tuple[bytes, Literal["png", "jpeg"]]:
+    """Encode a single legal preview tier `(width, height)` of `img` to raw PNG or JPEG
+    bytes using the stock chained BOX resize, rounding, channel, alpha, and lossless
+    rules without retaining compressed or intermediate copies."""
     h, w, c = get_h_w_c(img)
-    if (h, w) != shape:
-        img = resize(img, (shape[1], shape[0]), ResizeFilter.BOX)
-    image_format = "png" if c > 3 or lossless else "jpg"
-    _, encoded_img = cv2.imencode(f".{image_format}", to_uint8(img, normalized=True))
-    base64_img = base64.b64encode(encoded_img).decode("utf8")
-    return (f"data:image/{image_format};base64,{base64_img}", img)
+    if h <= 0 or w <= 0 or c not in (1, 3, 4):
+        raise ValueError(f"Unsupported image for preview encoding: {w}x{h}x{c}")
+    full = full_size and full_size_cost(h, w) > 0
+    if full and (width, height) == (w, h):
+        data, fmt, _ = preview_encode_bytes(img, (h, w), lossless=True)
+        return (data, fmt)
+    shapes = preview_shapes(h, w)
+    target = (height, width)
+    target_idx = next((n for n, shape in enumerate(shapes) if shape == target), None)
+    if target_idx is None:
+        raise ValueError(
+            f"Requested preview tier {width}x{height} is not valid for {w}x{h}"
+        )
+    current = img
+    for n, shape in enumerate(shapes[: target_idx + 1]):
+        if n < target_idx:
+            if get_h_w_c(current)[:2] != shape:
+                current = resize(current, (shape[1], shape[0]), ResizeFilter.BOX)
+        else:
+            lossless = n == 0 and not full
+            data, fmt, _ = preview_encode_bytes(current, shape, lossless=lossless)
+            return (data, fmt)
+    raise AssertionError("Unreachable preview tier encoding state")
 
 
 class LargeImageOutput(ImageOutput):

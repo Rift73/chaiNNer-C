@@ -146,15 +146,14 @@ class TemporalStep:
     alone, and Persistent Detail starts each scene from its first frame alone.
 
     With `overlap`, one later frame's restoration runs on a worker thread while the current
-    output is computed on the CPU; it always finishes before the item's output is returned
-    (settle, which the caller may leave for after the output's grain).
+    output is computed on the CPU; it always finishes before the item's output is returned.
     The CPU work itself uses CPU_THREADS more threads, and the item's jobs on them also
     finish before the output is returned: each motion pair starts once both frames' inputs
     are taken, and stabilize runs its independent parts in parallel; the outputs are the
     same bit for bit.
     The worker threads are the process's, shared by every step, also at the same time
     (vosr2_jobs says why that is safe): an item's jobs have all ended when its error is
-    raised and when its output is returned (or, without settle, at the caller's settle).
+    raised and when its output is returned.
     """
 
     def __init__(
@@ -187,11 +186,9 @@ class TemporalStep:
         peek: Peek,
         restore: Restore,
         inputs: tuple[object, ...],
-        settle: bool = True,
     ) -> np.ndarray:
         """Item `index`'s output. `peek(offset)` is the image of item index + offset, or
-        None when it does not reach the node; `restore` is the node's own restoration.
-        Without `settle`, the item's background work goes on until the caller's settle."""
+        None when it does not reach the node; `restore` is the node's own restoration."""
         if inputs != self.inputs:
             raise ValueError(
                 "Temporal VOSR needs the same model and settings for every frame of a video."
@@ -222,8 +219,7 @@ class TemporalStep:
         except BaseException:
             self.settle(failed=True)
             raise
-        if settle:
-            self.settle()
+        self.settle()
         return output
 
     def settle(self, failed: bool = False) -> None:

@@ -1,10 +1,9 @@
-"""A process's first VOSR restoration: the GPU kernels of its small steps are readied while
-its models load.
+"""A process's first VOSR restoration through a session of compiled stages: the GPU kernels
+of its small steps are readied while its engines load.
 
-The GPU driver readies each kernel the first time a process uses it, which took the grain
-pass's few dozen kernels 0.45 s against 0.05 s afterwards (RTX 5090, cache warm). The
-steps run in the capture turn (capture_lock): a synchronization or a kernel of theirs
-inside another thread's CUDA graph capture would end it.
+The GPU driver readies each kernel the first time a process uses it. The steps run in the
+capture turn (capture_lock): a synchronization or a kernel of theirs inside another
+thread's CUDA graph capture would end it.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from torch.nn import functional
 
 from .. import background_work
 from ..gpu_setup import capture_lock
-from .vosr2_texture import Grain, TextureGuide, _add_grain
 from .vosr2_trt_pipeline import FullSession
 from .vosr2_trt_restore import gpu_colour
 
@@ -26,22 +24,17 @@ _readied: set[torch.device] = set()
 _SIZE = 32
 
 
-def ready_small_steps(device: torch.device, session: bool) -> None:
-    """Once per device, on a thread. `session`: the run also uses a FullSession's steps."""
+def ready_small_steps(device: torch.device) -> None:
+    """Once per device, on a thread, for a run that uses a FullSession's steps."""
     if device.type == "cuda" and device not in _readied:
         _readied.add(device)
-        background_work.start("VOSR GPU warm-up", lambda: _ready(device, session))
+        background_work.start("VOSR GPU warm-up", lambda: _ready(device))
 
 
 @torch.inference_mode()
-def _ready(device: torch.device, session: bool) -> None:
+def _ready(device: torch.device) -> None:
     with capture_lock:
-        field = np.full((_SIZE, _SIZE), 0.5, np.float32)
         image = np.full((_SIZE, _SIZE, 3), 0.5, np.float32)
-        guide = TextureGuide(field, field, np.eye(3, dtype=np.float32), field)
-        _add_grain(image, 1, guide, Grain(0, 1), lambda: None, device)
-        if not session:
-            return
         tensor = torch.from_numpy(image).to(device).permute(2, 0, 1)[None]
         constants: dict[str, torch.Tensor] = {}
 

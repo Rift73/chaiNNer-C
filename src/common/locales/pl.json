@@ -25,6 +25,31 @@
             "unableToProcessNodes": "Nie można przetworzyć węzłów backendu."
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "Modyfikujesz łańcuch w trakcie wykonywania. Zmiany nie wpłyną na bieżące wykonanie.",
+        "modifiedWhilePaused": "Modyfikujesz łańcuch, którego wykonywanie jest wstrzymane. Zmiany nie wpłyną na wykonywanie po wznowieniu.",
+        "noEffectiveNodes": "Nie ma węzłów, które mają jakikolwiek efekt. Spróbuj wyświetlić lub zapisać obrazy/pliki.",
+        "allNodesDisabled": "Wszystkie węzły są wyłączone. Nie ma węzłów do uruchomienia.",
+        "noNodes": "Nie ma węzłów do uruchomienia.",
+        "invalidNodes": "W edytorze są nieprawidłowe węzły. Napraw je przed uruchomieniem.",
+        "previousStillRunning": "Nie można rozpocząć, ponieważ poprzedni moduł wykonawczy wciąż działa.",
+        "unexpectedErrorDetail": "Wystąpił nieoczekiwany błąd: {{error}}",
+        "unexpectedError": "Wystąpił nieoczekiwany błąd."
+    },
+    "chain": {
+        "opensOnceLoaded": "{{path}} zostanie otwarty, gdy chaiNNer wczyta wszystkie swoje węzły.",
+        "fileInvalidConnectionsTitle": "Plik zawiera nieprawidłowe połączenia",
+        "fileInvalidConnections": "Plik, który próbujesz otworzyć, zawiera połączenia niepasujące do swoich węzłów (liczba: {{count}}): wejście lub wyjście, którego węzeł nie ma, drugie połączenie do jednego wejścia albo pętlę. Plik zostanie wczytany bez nich i oznaczony jako niezapisany, więc jego zapisanie usunie je z pliku.",
+        "fileInvalidNodesTitle": "Plik zawiera nieprawidłowe węzły",
+        "fileInvalidNodes": "Plik, który próbujesz otworzyć, zawiera węzły niedostępne w Twoim systemie (liczba: {{count}}):\\n\\n{{nodes}}\\n\\nSprawdź w menedżerze zależności, czy nie brakuje jakichś zależności; węzły z innej wersji chaiNNer mogą tu nie istnieć. Plik zostanie wczytany bez tych węzłów i oznaczony jako niezapisany, więc jego zapisanie usunie je z pliku.",
+        "unableToOpenFile": "Nie można otworzyć pliku {{path}}\\n\\n{{error}}",
+        "unavailableNodesTitle": "Łańcuch zawiera niedostępne węzły",
+        "unavailableNodes": "Łańcuch zawiera węzły, które są teraz niedostępne w Twoim systemie (liczba: {{count}}):\\n\\n{{nodes}}\\n\\nSprawdź w menedżerze zależności, czy nie brakuje jakichś zależności. Łańcuch jest teraz bez tych węzłów i oznaczony jako niezapisany, więc jego zapisanie usunie je z pliku.",
+        "invalidConnectionsTitle": "Łańcuch zawiera nieprawidłowe połączenia",
+        "invalidConnections": "Łańcuch zawiera połączenia, które teraz nie pasują do swoich węzłów (liczba: {{count}}; wejście lub wyjście, którego węzeł już nie ma). Łańcuch jest teraz bez nich i oznaczony jako niezapisany, więc jego zapisanie usunie je z pliku.",
+        "clipboardInvalidNodesTitle": "Schowek zawiera nieprawidłowe węzły",
+        "clipboardInvalidNodes": "Skopiowany łańcuch zawiera węzły niedostępne w Twoim systemie (liczba: {{count}}):\\n\\n{{nodes}}\\n\\nSprawdź w menedżerze zależności, czy nie brakuje jakichś zależności; węzły z innej wersji chaiNNer mogą tu nie istnieć. Łańcuch został wklejony bez tych węzłów."
+    },
     "header": {
         "alpha": "Alfa",
         "pause": "Wstrzymaj",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "Zobacz wydanie na GitHubie",
         "downloadFromWebsite": "Pobierz z chaiNNer.app",
         "ignoreUpdate": "Ignoruj aktualizację",
-        "viewUpdate": "Zobacz aktualizację"
+        "viewUpdate": "Zobacz aktualizację",
+        "checkForUpdates": "Sprawdź aktualizacje",
+        "upToDate": "Masz aktualną wersję: chaiNNer-C v{{version}}.",
+        "developmentBuildUpdates": "To jest wersja rozwojowa: aktualizacją jest tylko nowsza wersja.",
+        "couldNotCheckForUpdates": "Nie udało się sprawdzić aktualizacji: {{error}}",
+        "updateAvailableOpenRelease": "Dostępna jest aktualizacja: {{version}}. Czy chcesz otworzyć stronę tego wydania?",
+        "ignoreRelease": "Nie pokazuj ponownie dla tego wydania",
+        "openReleasePage": "Otwórz stronę wydania",
+        "updateAvailableInstall": "Dostępna jest aktualizacja: {{version}}. „Aktualizuj teraz” pobiera ją i instaluje, a chaiNNer-C uruchamia się ponownie; Twoje ustawienia i zainstalowane pakiety zostają.",
+        "updateDownloading": "Pobieranie {{version}}: {{percentage}} %. Następnie chaiNNer-C zamknie się, zainstaluje aktualizację i uruchomi się ponownie.",
+        "updateNow": "Aktualizuj teraz",
+        "updateFailedTitle": "Aktualizacja nie została zainstalowana",
+        "updateFailed": "Nie udało się zaktualizować: {{error}}",
+        "updateInstalledTitle": "Zaktualizowano",
+        "updateInstalled": "chaiNNer-C został zaktualizowany do {{release}}.",
+        "updateInstallFailed": "Nie udało się zainstalować aktualizacji do {{release}}: {{message}} Jej plik zip został zachowany w {{zip}}.",
+        "updateResultUnreadableTitle": "Nie odczytano wyniku aktualizacji",
+        "updateResultUnreadable": "Nie udało się odczytać wyniku ostatniej aktualizacji. Przyczynę podaje dziennik w {{folder}}."
     },
     "inputs": {
         "copyInputOverrideId": "Kopiuj ID nadpisywania wejścia",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "Kopiuj pełną ścieżkę katalogu",
             "openInFileExplorer": "Otwórz w Eksploratorze plików",
             "selectDirectory": "Wybierz katalog...",
-            "clickToSelect": "Kliknij, aby wybrać..."
+            "clickToSelect": "Kliknij, aby wybrać...",
+            "onlyOneDirectory": "{{label}} przyjmuje tylko jeden katalog.",
+            "dropDirectory": "Upuść katalog na {{label}}, a nie plik."
         },
         "extractValueIntoNode": "Wyciągnij wartość do węzła",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "Hex"
+        },
+        "videoSeek": {
+            "firstFrame": "Pierwsza klatka (Home)",
+            "frameBack": "Poprzednia klatka (Lewo)",
+            "frameForward": "Następna klatka (Prawo)",
+            "in": "Ustaw początek",
+            "lastFrame": "Ostatnia klatka (End)",
+            "loopRunsAllItems": "Opcja „Uruchom tę klatkę” jest tu wyłączona: źródło pętli bez paska przewijania (jak Load Images) także zasila ten podgląd.",
+            "out": "Ustaw koniec",
+            "runThisFrame": "Uruchom tę klatkę",
+            "secondBack": "Cofnij o 1 sekundę (Shift+Lewo)",
+            "secondForward": "Przewiń o 1 sekundę (Shift+Prawo)",
+            "setIn": "Zacznij zakres klatek tutaj",
+            "setOut": "Zakończ zakres klatek tutaj",
+            "tenBack": "Cofnij o 10 klatek (Shift+Lewo)",
+            "tenForward": "Przewiń o 10 klatek (Shift+Prawo)",
+            "waitingForVideo": "Pasek przewijania działa po tym, jak węzeł wczyta wideo.",
+            "waitingForVideos": "Pasek przewijania działa po tym, jak węzły przed tym wczytają swoje wideo."
+        },
+        "dropdown": {
+            "search": "Szukaj...",
+            "noMatchingOptions": "Brak pasujących opcji."
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "Tło: czarne",
+            "backgroundTheme": "Tło: kolor motywu",
+            "backgroundWhite": "Tło: białe",
+            "close": "Zamknij (Esc)",
+            "compareA": "Obraz po lewej stronie podziału (A)",
+            "compareB": "Obraz po prawej stronie podziału (B)",
+            "fit": "Dopasuj do okna (dwukrotne kliknięcie)",
+            "fullscreen": "Pełny ekran (F)",
             "imageNotAvailable": "Obraz niedostępny.",
-            "imagePreviewFailed": "Podgląd obrazu nie załadował się, prawdopodobnie nieobsługiwany typ pliku."
+            "imagePreviewFailed": "Podgląd obrazu nie załadował się, prawdopodobnie nieobsługiwany typ pliku.",
+            "maximize": "Maksymalizuj",
+            "realSize": "Rzeczywisty rozmiar",
+            "split": "Podział między A i B",
+            "swap": "Zamień A i B",
+            "zoomOfPreview": "{{percent}} % (podgląd {{width}} px)"
         },
         "model": {
             "modelNotAvailable": "Dane modelu niedostępne."
@@ -188,8 +267,14 @@
         "checkingPython": "Sprawdzanie środowiska systemowego pod kątem prawidłowego Pythona...",
         "downloadingPython": "Pobieranie zintegrowanego Pythona...",
         "extractingPython": "Wypakowywanie pobranych plików...",
+        "waitingForPython": "Oczekiwanie, aż inny chaiNNer-C zakończy instalację Pythona...",
         "loading": "Ładowanie...",
-        "startingBackend": "Uruchamianie procesu backendu..."
+        "startingBackend": "Uruchamianie procesu backendu...",
+        "proxyHint": "Pobieranie korzysta z ustawień proxy systemu lub ze zmiennej HTTPS_PROXY, jeśli jest ustawiona.",
+        "errorLabel": "Błąd:",
+        "installFailedTitle": "Nie udało się zaktualizować pakietu",
+        "installFailed": "Nie udało się zainstalować: {{packages}}, więc chaiNNer działa ze starszą wersją: modele wymagające nowej (takie jak RSR) nie zostaną wczytane. Przy następnym uruchomieniu zostanie podjęta kolejna próba.",
+        "installProxyHint": "Wymaga dostępu do internetu; proxy należy ustawić w HTTPS_PROXY."
     },
     "typeTags": {
         "optional": "opcjonalne"
@@ -220,6 +305,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -288,6 +374,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "Pakiety z dostępnymi aktualizacjami zależności: {{count}}.",
+        "failedToInstall": "Nie udało się zainstalować {{name}}",
+        "failedToUninstall": "Nie udało się odinstalować {{name}}"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "Dodaj jako jeden pakiet własną wtyczkę VapourSynth (.dll), skrypt Pythona (.py), archiwum (.zip, .7z, .rar) lub folder: wybierz go albo upuść na to okno. Najpierw jest sprawdzany i próbnie wczytywany; potem wybierasz, gdzie trafią jego funkcje, tak jak przy instalacji z biblioteki.",
+            "pick": "Wybierz plik...",
+            "pickFolder": "Dodaj folder...",
+            "pickFolderTitle": "Dodaj folder jako jeden pakiet",
+            "pickTitle": "Dodaj wtyczkę, skrypt lub archiwum",
+            "refused": "To nie jest wtyczka (.dll), skrypt (.py), archiwum ani folder: {{files}}",
+            "types": {
+                "all": "Wtyczki, skrypty i archiwa",
+                "archive": "Archiwum",
+                "plugin": "Wtyczka VapourSynth",
+                "script": "Skrypt Pythona"
+            }
+        },
+        "backend": {
+            "starting": "Backend się uruchamia. Katalog zostanie wczytany, gdy będzie gotowy.",
+            "waiting": "Oczekiwanie na backend..."
+        },
+        "card": {
+            "cannotRun": "Nie można uruchomić",
+            "install": "Zainstaluj",
+            "installed": "Zainstalowano",
+            "modified": "Zainstalowano (zmieniono)",
+            "provided": "Dołączono",
+            "update": "Aktualizuj",
+            "versions": "Zainstalowana: {{installed}}, dostępna: {{latest}}"
+        },
+        "details": {
+            "category": "Kategoria",
+            "favourite": "Ulubione",
+            "goesTo": "Trafia do",
+            "goesToLater": "Węzeł wybierzesz po pobraniu.",
+            "goesToSuggested": "{{node}} (sugestia; wybierzesz po pobraniu)",
+            "loading": "Katalog się wczytuje.",
+            "needs": "Wymaga",
+            "needsNothing": "Nic więcej",
+            "noCatalog": "Nie udało się wczytać katalogu.",
+            "none": "Żaden filtr nie pasuje.",
+            "version": "Wersja",
+            "website": "Otwórz stronę internetową",
+            "websiteFailed": "Nie można otworzyć {{url}} (błąd {{code}})."
+        },
+        "errors": {
+            "already_provided": "chaiNNer-C już udostępnia tę wtyczkę.",
+            "bad_layout": "Nie można odczytać pliku układu węzłów.",
+            "bad_record": "Rejestr zainstalowanych filtrów jest uszkodzony.",
+            "bad_reply": "Nie można odczytać odpowiedzi backendu.",
+            "busy": "Trwa inne zadanie biblioteki filtrów. Poczekaj na jego koniec.",
+            "busy_recovery": "Trwa cofanie niedokończonej instalacji. Uruchom chaiNNer-C ponownie, aby ją zakończyć.",
+            "busy_run": "Łańcuch jest uruchomiony. Zatrzymaj go lub poczekaj na koniec, a potem spróbuj ponownie.",
+            "cancelled": "Instalacja została anulowana.",
+            "download_failed": "Pobieranie nie powiodło się.",
+            "extract_failed": "Nie udało się rozpakować pobranego pliku.",
+            "forbidden": "Biblioteka filtrów odrzuciła żądanie: nie pochodziło z chaiNNer-C.",
+            "hash_mismatch": "Pobrany plik nie zgadza się z sumą kontrolną katalogu, więc nie został zainstalowany.",
+            "in_use": "Plik jest używany przez inny program. Zamknij podglądy i spróbuj ponownie.",
+            "load_failed": "VapourSynth nie mógł wczytać wtyczki.",
+            "name_taken": "Węzeł o takiej nazwie już istnieje.",
+            "notReady": "Backend nie jest gotowy lub trwa inne zadanie.",
+            "stale_layout": "Układ węzłów w międzyczasie się zmienił. Otwórz bibliotekę ponownie i powtórz krok.",
+            "transport": "Nie można połączyć się z backendem.",
+            "unknown": "Backend zgłosił błąd.",
+            "unsupported": "Ten pakiet nie może działać z tym VapourSynth."
+        },
+        "job": {
+            "cancel": "Anulowanie...",
+            "catalog": "Wczytywanie katalogu...",
+            "commit": "Instalowanie; lista węzłów zostanie wczytana ponownie...",
+            "discard": "Odrzucanie pobranego pliku...",
+            "layout": "Wczytywanie układu węzłów...",
+            "remove": "Usuwanie...",
+            "setLayout": "Zapisywanie układu węzłów...",
+            "stage": "Pobieranie, sprawdzanie i próbne wczytywanie...",
+            "update": "Pobieranie, sprawdzanie i próbne wczytywanie aktualizacji..."
+        },
+        "manage": {
+            "chainUses": "Otwarty łańcuch używa: {{functions}}. Sprawdź te węzły po zapisaniu.",
+            "confirmDelete": "Usunąć węzeł {{name}}?",
+            "confirmDeleteEntries": "Usunąć węzeł {{name}}? Jego wpisy ({{others}}) wrócą do węzłów, w których dostarcza je chaiNNer-C.",
+            "confirmHide": "Otwarty łańcuch używa: {{name}}. Po ukryciu nie będzie się już pokazywać na liście Method węzła.",
+            "confirmMove": "Otwarty łańcuch używa: {{name}}. Po przeniesieniu jego węzeł już go nie oferuje.",
+            "confirmRemove": "Usunąć pakiet filtrów {{name}}?",
+            "confirmRemoveOthers": "Usunąć pakiet filtrów {{name}}? Razem z nim zostaną usunięte wpisy: {{others}}.",
+            "continue": "Kontynuuj",
+            "create": "Utwórz",
+            "deleteNode": "Usuń węzeł",
+            "fromPackage": "z {{package}}",
+            "hidden": "ukryty",
+            "hide": "Ukryj",
+            "loading": "Układ węzłów się wczytuje.",
+            "moveTo": "Przenieś do...",
+            "newNode": "Nowy węzeł",
+            "newNodeName": "Nazwa nowego węzła:",
+            "removeFilter": "Usuń filtr",
+            "rename": "Zmień nazwę",
+            "renameEntry": "Zmień nazwę wpisu",
+            "renameEntryName": "Nazwa na liście Method węzła (puste: domyślna):",
+            "renameNode": "Zmień nazwę węzła",
+            "renameNodeName": "Nowa nazwa węzła:",
+            "saved": "Zapisano. Lista węzłów została wczytana ponownie.",
+            "search": "Szukaj wpisów według nazwy lub identyfikatora funkcji",
+            "searchResults": "Pasujące wpisy",
+            "show": "Pokaż",
+            "toAnyFunction": "Filtry do Any Function",
+            "yours": "twój"
+        },
+        "nodeSearch": {
+            "addFilter": "Dodaj filtr...",
+            "available": "Dostępne do zainstalowania"
+        },
+        "place": {
+            "done": "Zainstalowano: {{packages}}.",
+            "hide": "Ukryj",
+            "install": "Zainstaluj",
+            "keepsPlace": "Już umieszczony: zachowuje swój węzeł, nazwę i widoczność.",
+            "needsName": "Wpisz nazwę zawierającą literę lub cyfrę.",
+            "newNode": "Nowy węzeł...",
+            "newNodeName": "Nazwa nowego węzła",
+            "reserved": "Wbudowany węzeł ma tę nazwę.",
+            "summary": "{{packages}}: znalezione funkcje: {{count}}",
+            "taken": "Inny węzeł ma tę nazwę.",
+            "title": "Gdzie ma trafić?"
+        },
+        "reasons": {
+            "api3": "Zbudowany dla starszego VapourSynth",
+            "api_too_new": "Zbudowany dla nowszego VapourSynth",
+            "crashed": "Uległ awarii podczas wczytywania",
+            "no_build": "Brak wersji dla tego systemu",
+            "no_plugin": "Nie zawiera wtyczki",
+            "not_a_plugin": "To nie jest wtyczka VapourSynth",
+            "other": "Nie można tu uruchomić ({{reason}})",
+            "provided": "Już udostępnione przez chaiNNer-C",
+            "timeout": "Wczytywanie trwało zbyt długo",
+            "unknown": "Nie można uruchomić z tym VapourSynth"
+        },
+        "remove": {
+            "button": "Usuń",
+            "confirm": "Usuń",
+            "done": "Usunięto: {{packages}}.",
+            "neededBy": "Nie można usunąć",
+            "neededByText": "Potrzebują go: {{packages}}. Najpierw usuń je.",
+            "question": "Usunąć {{packages}}? Funkcje jego węzłów znikną, a łańcuch, który ich używa, pokaże je jako brakujące.",
+            "unusedDependencies": "Usuń też to, czego potrzebował tylko on: {{packages}}"
+        },
+        "retry": "Spróbuj ponownie",
+        "search": "Szukaj według nazwy, kategorii lub działania",
+        "shelves": {
+            "all": "Wszystkie",
+            "favourites": "Ulubione",
+            "installed": "Zainstalowane",
+            "recent": "Ostatnie",
+            "uncategorised": "Inne"
+        },
+        "stage": {
+            "error": "Wymaga uwagi",
+            "leftOut": "Funkcje, które nie zwracają klipu, są pomijane",
+            "missingRequirement": "Wymaga {{requirement}}, który nie jest zainstalowany"
+        },
+        "title": "Biblioteka filtrów",
+        "views": {
+            "addFile": "Dodaj plik",
+            "library": "Biblioteka",
+            "manage": "Zarządzaj"
         }
     },
     "note": {
@@ -309,7 +564,8 @@
         "eta": "ETA:",
         "outdated": "Przestarzały",
         "paused": "Wstrzymano",
-        "finished": "Zakończono"
+        "finished": "Zakończono",
+        "onlyOneFile": "{{label}} przyjmuje tylko jeden plik."
     },
     "color": {
         "resetToOld": "Przywróć stary kolor",
@@ -344,8 +600,10 @@
         "unlock": "Odblokuj",
         "lock": "Zablokuj",
         "refreshPreview": "Odśwież podgląd",
+        "previewClip": "Podgląd",
         "delete": "Usuń",
-        "openDocumentation": "Otwórz dokumentację"
+        "openDocumentation": "Otwórz dokumentację",
+        "clear": "Wyczyść"
     },
     "nodesMenu": {
         "copy": "Kopiuj",
@@ -381,7 +639,9 @@
             "typeIs": "<name>{{name}}</name> to {{type}}.",
             "typeIsNot": "<name>{{name}}</name> to nie {{type}}.",
             "typeIsOfType": "<name>{{name}}</name> jest typu <type/>.",
-            "typeIsNotOfType": "<name>{{name}}</name> nie jest typu <type/>."
+            "typeIsNotOfType": "<name>{{name}}</name> nie jest typu <type/>.",
+            "iteratedBy": "<name>{{name}}</name> jest iterowany przez <name>{{source}}</name>.",
+            "notIteratedBy": "<name>{{name}}</name> nie jest iterowany przez <name>{{source}}</name>."
         },
         "nodeDocs": {
             "optional": "opcjonalne",
@@ -403,5 +663,60 @@
         "nodesList": {
             "noNodesFound": "Nie znaleziono węzłów"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "Nieoczekiwany błąd",
+        "unexpectedError": "Backend Pythona napotkał nieoczekiwany błąd. ChaiNNer zostanie teraz zamknięty. Błąd: {{error}}",
+        "exitCode": "kod wyjścia {{code}}",
+        "signal": "sygnał {{signal}}",
+        "lastOutput": "Jego ostatnie wyjście:",
+        "unableToStart": "Nie można uruchomić backendu",
+        "stoppedWhileStarting": "Backend Pythona zatrzymał się podczas uruchamiania chaiNNer ({{status}}). ChaiNNer zostanie teraz zamknięty.",
+        "fullLog": "Pełny dziennik znajduje się w {{folder}}."
+    },
+    "menu": {
+        "developmentBuild": "(wersja rozwojowa)",
+        "checkForUpdates": "Sprawdź aktualizacje...",
+        "file": "Plik",
+        "new": "Nowy",
+        "open": "Otwórz...",
+        "openRecent": "Otwórz ostatnie",
+        "noRecentEntries": "Brak wpisów",
+        "clearRecent": "Wyczyść ostatnio otwarte",
+        "save": "Zapisz",
+        "saveAs": "Zapisz jako...",
+        "exportForSharing": "Eksportuj do udostępnienia",
+        "exportViewportPng": "Eksportuj widok jako PNG",
+        "exportViewportClipboard": "Eksportuj widok do schowka",
+        "filterLibrary": "Biblioteka filtrów...",
+        "exit": "Zakończ",
+        "edit": "Edycja",
+        "undo": "Cofnij",
+        "redo": "Ponów",
+        "cut": "Wytnij",
+        "duplicateWithConnections": "Duplikuj z połączeniami",
+        "formatChain": "Formatuj łańcuch",
+        "view": "Widok",
+        "reload": "Wczytaj ponownie",
+        "forceReload": "Wymuś ponowne wczytanie",
+        "actualSize": "Rzeczywisty rozmiar",
+        "zoomIn": "Powiększ",
+        "zoomOut": "Pomniejsz",
+        "toggleFullScreen": "Przełącz pełny ekran",
+        "help": "Pomoc",
+        "openHomepage": "Otwórz stronę główną chaiNNer",
+        "openGitHub": "Otwórz stronę chaiNNer na GitHubie",
+        "joinDiscord": "Dołącz do serwera Discord chaiNNer",
+        "about": "O programie chaiNNer",
+        "releaseNotes": "Informacje o wydaniu",
+        "collectSystemInformation": "Zbierz informacje o systemie",
+        "reportIssue": "Zgłoś błąd lub propozycję funkcji",
+        "previewFitImage": "Dopasuj obraz",
+        "previewActualPixels": "Rzeczywiste piksele (1:1)",
+        "previewCycleBackdrop": "Przełącz tło",
+        "previewAutoFollow": "Automatycznie śledź wyjście",
+        "previewOutput": "Wyjście #{{id}}",
+        "previewClear": "Wyczyść podgląd",
+        "previewHide": "Ukryj panel podglądu"
     }
 }

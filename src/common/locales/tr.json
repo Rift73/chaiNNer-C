@@ -25,6 +25,31 @@
             "unableToProcessNodes": "Backend düğümleri işlenemiyor."
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "Zinciri çalışırken düzenliyorsunuz. Değişiklikler mevcut çalıştırmayı etkilemez.",
+        "modifiedWhilePaused": "Zinciri duraklatılmışken düzenliyorsunuz. Değişiklikler devam ettirilen çalıştırmayı etkilemez.",
+        "noEffectiveNodes": "Etkisi olan düğüm yok. Görüntüleri/dosyaları görüntülemeyi veya çıktı olarak almayı deneyin.",
+        "allNodesDisabled": "Tüm düğümler devre dışı. Çalıştırılacak düğüm yok.",
+        "noNodes": "Çalıştırılacak düğüm yok.",
+        "invalidNodes": "Düzenleyicide geçersiz düğümler var. Çalıştırmadan önce bunları düzeltin.",
+        "previousStillRunning": "Önceki bir yürütücü hâlâ çalıştığı için başlatılamıyor.",
+        "unexpectedErrorDetail": "Beklenmeyen bir hata oluştu: {{error}}",
+        "unexpectedError": "Beklenmeyen bir hata oluştu."
+    },
+    "chain": {
+        "opensOnceLoaded": "{{path}}, chaiNNer tüm düğümlerini yükledikten sonra açılır.",
+        "fileInvalidConnectionsTitle": "Dosya geçersiz bağlantılar içeriyor",
+        "fileInvalidConnections": "Açmaya çalıştığınız dosya, düğümlerine uymayan bağlantılar içeriyor (sayı: {{count}}): düğümde olmayan bir giriş veya çıkış, tek bir girişe ikinci bir bağlantı ya da bir döngü. Dosya bunlar olmadan yüklenecek ve kaydedilmemiş olarak işaretlenecek; bu yüzden kaydetmek bunları dosyadan kaldırır.",
+        "fileInvalidNodesTitle": "Dosya geçersiz düğümler içeriyor",
+        "fileInvalidNodes": "Açmaya çalıştığınız dosya, sisteminizde kullanılamayan düğümler içeriyor (sayı: {{count}}):\\n\\n{{nodes}}\\n\\nEksik bağımlılık olup olmadığını görmek için bağımlılık yöneticisine bakın; chaiNNer'ın başka bir sürümündeki düğümler burada bulunmayabilir. Dosya bu düğümler olmadan yüklenecek ve kaydedilmemiş olarak işaretlenecek; bu yüzden kaydetmek bunları dosyadan kaldırır.",
+        "unableToOpenFile": "{{path}} dosyası açılamıyor\\n\\n{{error}}",
+        "unavailableNodesTitle": "Zincir kullanılamayan düğümler içeriyor",
+        "unavailableNodes": "Zincir, sisteminizde artık kullanılamayan düğümler içeriyor (sayı: {{count}}):\\n\\n{{nodes}}\\n\\nEksik bağımlılık olup olmadığını görmek için bağımlılık yöneticisine bakın. Zincir artık bu düğümler olmadan ve kaydedilmemiş olarak işaretli; bu yüzden kaydetmek bunları dosyadan kaldırır.",
+        "invalidConnectionsTitle": "Zincir geçersiz bağlantılar içeriyor",
+        "invalidConnections": "Zincir, artık düğümlerine uymayan bağlantılar içeriyor (sayı: {{count}}; düğümde artık olmayan bir giriş veya çıkış). Zincir artık bunlar olmadan ve kaydedilmemiş olarak işaretli; bu yüzden kaydetmek bunları dosyadan kaldırır.",
+        "clipboardInvalidNodesTitle": "Pano geçersiz düğümler içeriyor",
+        "clipboardInvalidNodes": "Kopyalanan zincir, sisteminizde kullanılamayan düğümler içeriyor (sayı: {{count}}):\\n\\n{{nodes}}\\n\\nEksik bağımlılık olup olmadığını görmek için bağımlılık yöneticisine bakın; chaiNNer'ın başka bir sürümündeki düğümler burada bulunmayabilir. Zincir bu düğümler olmadan yapıştırıldı."
+    },
     "header": {
         "alpha": "Alfa",
         "pause": "Duraklat",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "GitHub'da sürümü görüntüle",
         "downloadFromWebsite": "chaiNNer.app'ten indir",
         "ignoreUpdate": "Güncellemeyi Yoksay",
-        "viewUpdate": "Güncellemeyi Görüntüle"
+        "viewUpdate": "Güncellemeyi Görüntüle",
+        "checkForUpdates": "Güncellemeleri Denetle",
+        "upToDate": "Güncelsiniz: chaiNNer-C v{{version}}.",
+        "developmentBuildUpdates": "Bu bir geliştirme sürümüdür: yalnızca daha yeni bir sürüm güncelleme sayılır.",
+        "couldNotCheckForUpdates": "Güncellemeler denetlenemedi: {{error}}",
+        "updateAvailableOpenRelease": "Bir güncelleme mevcut: {{version}}. Sürüm sayfasını açmak ister misiniz?",
+        "ignoreRelease": "Bu sürüm için bir daha gösterme",
+        "openReleasePage": "Sürüm sayfasını aç",
+        "updateAvailableInstall": "Bir güncelleme mevcut: {{version}}. \"Şimdi güncelle\" onu indirir ve yükler, ardından chaiNNer-C yeniden başlar; ayarlarınız ve yüklü paketleriniz korunur.",
+        "updateDownloading": "{{version}} indiriliyor: {{percentage}} %. Ardından chaiNNer-C kapanır, güncellemeyi yükler ve yeniden başlar.",
+        "updateNow": "Şimdi güncelle",
+        "updateFailedTitle": "Güncelleme yüklenmedi",
+        "updateFailed": "Güncellenemedi: {{error}}",
+        "updateInstalledTitle": "Güncellendi",
+        "updateInstalled": "chaiNNer-C, {{release}} sürümüne güncellendi.",
+        "updateInstallFailed": "{{release}} güncellemesi yüklenemedi: {{message}} Zip dosyası {{zip}} konumunda saklandı.",
+        "updateResultUnreadableTitle": "Güncelleme sonucu okunamadı",
+        "updateResultUnreadable": "Son güncellemenin sonucu okunamadı. Nedeni {{folder}} içindeki günlükte yazıyor."
     },
     "inputs": {
         "copyInputOverrideId": "Giriş Geçersiz Kılma ID'sini Kopyala",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "Tam Dizin Yolunu Kopyala",
             "openInFileExplorer": "Dosya Gezgini'nde Aç",
             "selectDirectory": "Bir dizin seçin...",
-            "clickToSelect": "Seçmek için tıklayın..."
+            "clickToSelect": "Seçmek için tıklayın...",
+            "onlyOneDirectory": "{{label}} yalnızca bir klasör kabul eder.",
+            "dropDirectory": "{{label}} üzerine bir dosya değil, bir klasör bırakın."
         },
         "extractValueIntoNode": "Değeri düğüme çıkar",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "Hex"
+        },
+        "videoSeek": {
+            "firstFrame": "İlk kare (Home)",
+            "frameBack": "Önceki kare (Sol)",
+            "frameForward": "Sonraki kare (Sağ)",
+            "in": "Başlangıcı ayarla",
+            "lastFrame": "Son kare (End)",
+            "loopRunsAllItems": "\"Bu kareyi çalıştır\" burada kapalı: arama çubuğu olmayan bir döngü kaynağı (Load Images gibi) bu görüntüleyiciyi de besler.",
+            "out": "Bitişi ayarla",
+            "runThisFrame": "Bu kareyi çalıştır",
+            "secondBack": "1 saniye geri (Shift+Sol)",
+            "secondForward": "1 saniye ileri (Shift+Sağ)",
+            "setIn": "Kare aralığını buradan başlat",
+            "setOut": "Kare aralığını burada bitir",
+            "tenBack": "10 kare geri (Shift+Sol)",
+            "tenForward": "10 kare ileri (Shift+Sağ)",
+            "waitingForVideo": "Arama çubuğu, düğüm videoyu okuduktan sonra çalışır.",
+            "waitingForVideos": "Arama çubuğu, bundan önceki düğümler videolarını okuduktan sonra çalışır."
+        },
+        "dropdown": {
+            "search": "Ara...",
+            "noMatchingOptions": "Eşleşen seçenek yok."
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "Arka plan: siyah",
+            "backgroundTheme": "Arka plan: tema rengi",
+            "backgroundWhite": "Arka plan: beyaz",
+            "close": "Kapat (Esc)",
+            "compareA": "Bölmenin solundaki görüntü (A)",
+            "compareB": "Bölmenin sağındaki görüntü (B)",
+            "fit": "Pencereye sığdır (çift tıklama)",
+            "fullscreen": "Tam ekran (F)",
             "imageNotAvailable": "Görüntü mevcut değil.",
-            "imagePreviewFailed": "Görüntü önizlemesi yüklenemedi, muhtemelen desteklenmeyen dosya türü."
+            "imagePreviewFailed": "Görüntü önizlemesi yüklenemedi, muhtemelen desteklenmeyen dosya türü.",
+            "maximize": "Büyüt",
+            "realSize": "Gerçek boyut",
+            "split": "A ile B arasında böl",
+            "swap": "A ile B'yi değiştir",
+            "zoomOfPreview": "{{percent}} % (önizleme {{width}} px)"
         },
         "model": {
             "modelNotAvailable": "Model verisi mevcut değil."
@@ -188,8 +267,14 @@
         "checkingPython": "Geçerli Python için sistem ortamı kontrol ediliyor...",
         "downloadingPython": "Entegre Python indiriliyor...",
         "extractingPython": "İndirilen dosyalar çıkarılıyor...",
+        "waitingForPython": "Başka bir chaiNNer-C'nin Python kurulumunu bitirmesi bekleniyor...",
         "loading": "Yükleniyor...",
-        "startingBackend": "Backend süreci başlatılıyor..."
+        "startingBackend": "Backend süreci başlatılıyor...",
+        "proxyHint": "İndirme, sisteminizin proxy ayarlarını veya ayarlıysa HTTPS_PROXY değişkenini kullanır.",
+        "errorLabel": "Hata:",
+        "installFailedTitle": "Bir paket güncellenemedi",
+        "installFailed": "{{packages}} yüklenemedi, bu yüzden chaiNNer eski sürümle çalışıyor: yeni sürümü gerektiren modeller (RSR gibi) yüklenmeyecek. Sonraki başlatmada yeniden denenir.",
+        "installProxyHint": "İnternet erişimi gerekir; proxy HTTPS_PROXY içinde ayarlanmalıdır."
     },
     "typeTags": {
         "optional": "isteğe bağlı"
@@ -220,6 +305,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -284,6 +370,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "Kullanılabilir bağımlılık güncellemeleri olan paket sayısı: {{count}}.",
+        "failedToInstall": "{{name}} yüklenemedi",
+        "failedToUninstall": "{{name}} kaldırılamadı"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "Kendi VapourSynth eklentinizi (.dll), Python betiğinizi (.py), arşivinizi (.zip, .7z, .rar) veya klasörünüzü tek bir paket olarak ekleyin: seçin ya da bu pencereye bırakın. Önce denetlenir ve deneme amaçlı yüklenir; sonra işlevlerinin nereye gideceğini, kütüphaneden yüklemede olduğu gibi siz seçersiniz.",
+            "pick": "Dosya seç...",
+            "pickFolder": "Klasör ekle...",
+            "pickFolderTitle": "Bir klasörü tek paket olarak ekle",
+            "pickTitle": "Bir eklenti, betik veya arşiv ekle",
+            "refused": "Eklenti (.dll), betik (.py), arşiv veya klasör değil: {{files}}",
+            "types": {
+                "all": "Eklentiler, betikler ve arşivler",
+                "archive": "Arşiv",
+                "plugin": "VapourSynth eklentisi",
+                "script": "Python betiği"
+            }
+        },
+        "backend": {
+            "starting": "Arka uç başlatılıyor. Katalog hazır olunca yüklenir.",
+            "waiting": "Arka uç bekleniyor..."
+        },
+        "card": {
+            "cannotRun": "Çalıştırılamaz",
+            "install": "Yükle",
+            "installed": "Yüklü",
+            "modified": "Yüklü (değiştirilmiş)",
+            "provided": "Dahil",
+            "update": "Güncelle",
+            "versions": "Yüklü: {{installed}}, mevcut: {{latest}}"
+        },
+        "details": {
+            "category": "Kategori",
+            "favourite": "Sık kullanılan",
+            "goesTo": "Gideceği yer",
+            "goesToLater": "Düğümü indirmeden sonra siz seçersiniz.",
+            "goesToSuggested": "{{node}} (önerilen; indirmeden sonra siz seçersiniz)",
+            "loading": "Katalog yükleniyor.",
+            "needs": "Gerektirir",
+            "needsNothing": "Başka bir şey yok",
+            "noCatalog": "Katalog yüklenemedi.",
+            "none": "Eşleşen filtre yok.",
+            "version": "Sürüm",
+            "website": "Web sitesini aç",
+            "websiteFailed": "{{url}} açılamadı (hata {{code}})."
+        },
+        "errors": {
+            "already_provided": "chaiNNer-C bu eklentiyi zaten sağlıyor.",
+            "bad_layout": "Düğüm düzeni dosyası okunamıyor.",
+            "bad_record": "Yüklü filtrelerin kaydı bozuk.",
+            "bad_reply": "Arka ucun yanıtı okunamadı.",
+            "busy": "Başka bir filtre kütüphanesi işi çalışıyor. Bitmesini bekleyin.",
+            "busy_recovery": "Yarım kalmış bir yükleme geri alınıyor. Tamamlamak için chaiNNer-C'yi yeniden başlatın.",
+            "busy_run": "Bir zincir çalışıyor. Durdurun ya da bitmesini bekleyin, sonra yeniden deneyin.",
+            "cancelled": "Yükleme iptal edildi.",
+            "download_failed": "İndirme başarısız oldu.",
+            "extract_failed": "İndirilen dosya açılamadı.",
+            "forbidden": "Filtre kütüphanesi isteği reddetti: istek chaiNNer-C'den gelmedi.",
+            "hash_mismatch": "İndirilen dosya katalogdaki sağlama toplamıyla uyuşmuyor, bu yüzden yüklenmedi.",
+            "in_use": "Bir dosya başka bir program tarafından kullanılıyor. Önizlemeleri kapatın ve yeniden deneyin.",
+            "load_failed": "VapourSynth eklentiyi yükleyemedi.",
+            "name_taken": "Bu ada sahip bir düğüm zaten var.",
+            "notReady": "Arka uç hazır değil ya da başka bir iş çalışıyor.",
+            "stale_layout": "Düğüm düzeni bu arada değişti. Kütüphaneyi yeniden açın ve adımı tekrarlayın.",
+            "transport": "Arka uca ulaşılamadı.",
+            "unknown": "Arka uç bir hata bildirdi.",
+            "unsupported": "Bu paket bu VapourSynth ile çalışamaz."
+        },
+        "job": {
+            "cancel": "İptal ediliyor...",
+            "catalog": "Katalog yükleniyor...",
+            "commit": "Yükleniyor; düğüm listesi yeniden yüklenir...",
+            "discard": "İndirilen dosya atılıyor...",
+            "layout": "Düğüm düzeni yükleniyor...",
+            "remove": "Kaldırılıyor...",
+            "setLayout": "Düğüm düzeni kaydediliyor...",
+            "stage": "İndiriliyor, denetleniyor ve deneme amaçlı yükleniyor...",
+            "update": "Güncelleme indiriliyor, denetleniyor ve deneme amaçlı yükleniyor..."
+        },
+        "manage": {
+            "chainUses": "Açık zincir şunları kullanıyor: {{functions}}. Kaydettikten sonra bu düğümleri denetleyin.",
+            "confirmDelete": "{{name}} düğümü silinsin mi?",
+            "confirmDeleteEntries": "{{name}} düğümü silinsin mi? Girdileri ({{others}}) chaiNNer-C'nin onları gönderdiği düğümlere geri döner.",
+            "confirmHide": "Açık zincir {{name}} öğesini kullanıyor. Gizlenirse düğümün Method listesinde artık görünmez.",
+            "confirmMove": "Açık zincir {{name}} öğesini kullanıyor. Taşındıktan sonra düğümü onu artık sunmaz.",
+            "confirmRemove": "{{name}} filtre paketi kaldırılsın mı?",
+            "confirmRemoveOthers": "{{name}} filtre paketi kaldırılsın mı? Şu girdiler de onunla birlikte gider: {{others}}.",
+            "continue": "Devam",
+            "create": "Oluştur",
+            "deleteNode": "Düğümü sil",
+            "fromPackage": "{{package}} paketinden",
+            "hidden": "gizli",
+            "hide": "Gizle",
+            "loading": "Düğüm düzeni yükleniyor.",
+            "moveTo": "Şuraya taşı...",
+            "newNode": "Yeni düğüm",
+            "newNodeName": "Yeni düğümün adı:",
+            "removeFilter": "Filtreyi kaldır",
+            "rename": "Yeniden adlandır",
+            "renameEntry": "Girdiyi yeniden adlandır",
+            "renameEntryName": "Düğümün Method listesindeki ad (boş: varsayılan):",
+            "renameNode": "Düğümü yeniden adlandır",
+            "renameNodeName": "Düğümün yeni adı:",
+            "saved": "Kaydedildi. Düğüm listesi yeniden yüklendi.",
+            "search": "Girdileri ada veya işlev kimliğine göre ara",
+            "searchResults": "Eşleşen girdiler",
+            "show": "Göster",
+            "toAnyFunction": "Any Function'a filtreler",
+            "yours": "sizin"
+        },
+        "nodeSearch": {
+            "addFilter": "Filtre ekle...",
+            "available": "Yüklenebilir"
+        },
+        "place": {
+            "done": "Yüklendi: {{packages}}.",
+            "hide": "Gizle",
+            "install": "Yükle",
+            "keepsPlace": "Zaten yerleştirilmiş: düğümünü, adını ve görünürlüğünü korur.",
+            "needsName": "Bir harf veya rakam içeren bir ad girin.",
+            "newNode": "Yeni düğüm...",
+            "newNodeName": "Yeni düğümün adı",
+            "reserved": "Yerleşik bir düğüm bu ada sahip.",
+            "summary": "{{packages}}: bulunan işlevler: {{count}}",
+            "taken": "Başka bir düğüm bu ada sahip.",
+            "title": "Nereye gitsin?"
+        },
+        "reasons": {
+            "api3": "Daha eski bir VapourSynth için derlenmiş",
+            "api_too_new": "Daha yeni bir VapourSynth için derlenmiş",
+            "crashed": "Yüklenirken çöktü",
+            "no_build": "Bu sistem için derleme yok",
+            "no_plugin": "Eklenti içermiyor",
+            "not_a_plugin": "VapourSynth eklentisi değil",
+            "other": "Burada çalıştırılamaz ({{reason}})",
+            "provided": "chaiNNer-C tarafından zaten sağlanıyor",
+            "timeout": "Yüklenmesi çok uzun sürdü",
+            "unknown": "Bu VapourSynth ile çalıştırılamaz"
+        },
+        "remove": {
+            "button": "Kaldır",
+            "confirm": "Kaldır",
+            "done": "Kaldırıldı: {{packages}}.",
+            "neededBy": "Kaldırılamaz",
+            "neededByText": "Şunların ona ihtiyacı var: {{packages}}. Önce onları kaldırın.",
+            "question": "{{packages}} kaldırılsın mı? Düğümlerinin işlevleri gider ve bunları kullanan bir zincir onları eksik olarak gösterir.",
+            "unusedDependencies": "Yalnızca onun ihtiyaç duyduklarını da kaldır: {{packages}}"
+        },
+        "retry": "Yeniden dene",
+        "search": "Ada, kategoriye veya ne yaptığına göre ara",
+        "shelves": {
+            "all": "Tümü",
+            "favourites": "Sık kullanılanlar",
+            "installed": "Yüklü",
+            "recent": "Son kullanılanlar",
+            "uncategorised": "Diğer"
+        },
+        "stage": {
+            "error": "Dikkat gerektirir",
+            "leftOut": "Klip döndürmeyen işlevler dışarıda bırakılır",
+            "missingRequirement": "{{requirement}} gerekiyor, ancak yüklü değil"
+        },
+        "title": "Filtre Kütüphanesi",
+        "views": {
+            "addFile": "Dosya ekle",
+            "library": "Kütüphane",
+            "manage": "Yönet"
         }
     },
     "note": {
@@ -305,7 +560,8 @@
         "eta": "Tahmini bitiş:",
         "outdated": "Güncel değil",
         "paused": "Duraklatıldı",
-        "finished": "Tamamlandı"
+        "finished": "Tamamlandı",
+        "onlyOneFile": "{{label}} yalnızca bir dosya kabul eder."
     },
     "color": {
         "resetToOld": "Eski renge sıfırla",
@@ -340,8 +596,10 @@
         "unlock": "Kilidi Aç",
         "lock": "Kilitle",
         "refreshPreview": "Önizlemeyi Yenile",
+        "previewClip": "Önizleme",
         "delete": "Sil",
-        "openDocumentation": "Dokümantasyonu Aç"
+        "openDocumentation": "Dokümantasyonu Aç",
+        "clear": "Temizle"
     },
     "nodesMenu": {
         "copy": "Kopyala",
@@ -377,7 +635,9 @@
             "typeIs": "<name>{{name}}</name> şu türdedir: {{type}}.",
             "typeIsNot": "<name>{{name}}</name> şu türde değildir: {{type}}.",
             "typeIsOfType": "<name>{{name}}</name> şu türdedir: <type/>.",
-            "typeIsNotOfType": "<name>{{name}}</name> şu türde değildir: <type/>."
+            "typeIsNotOfType": "<name>{{name}}</name> şu türde değildir: <type/>.",
+            "iteratedBy": "<name>{{name}}</name>, <name>{{source}}</name> tarafından yinelenir.",
+            "notIteratedBy": "<name>{{name}}</name>, <name>{{source}}</name> tarafından yinelenmez."
         },
         "nodeDocs": {
             "optional": "isteğe bağlı",
@@ -397,5 +657,60 @@
         "nodesList": {
             "noNodesFound": "Düğüm bulunamadı"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "Beklenmeyen Hata",
+        "unexpectedError": "Python arka ucu beklenmeyen bir hatayla karşılaştı. chaiNNer şimdi kapanacak. Hata: {{error}}",
+        "exitCode": "çıkış kodu {{code}}",
+        "signal": "sinyal {{signal}}",
+        "lastOutput": "Son çıktısı:",
+        "unableToStart": "Arka uç başlatılamıyor",
+        "stoppedWhileStarting": "Python arka ucu, chaiNNer başlarken durdu ({{status}}). chaiNNer şimdi kapanacak.",
+        "fullLog": "Günlüğün tamamı {{folder}} içinde."
+    },
+    "menu": {
+        "developmentBuild": "(geliştirme sürümü)",
+        "checkForUpdates": "Güncellemeleri Denetle...",
+        "file": "Dosya",
+        "new": "Yeni",
+        "open": "Aç...",
+        "openRecent": "Son Kullanılanları Aç",
+        "noRecentEntries": "Girdi yok",
+        "clearRecent": "Son Açılanları Temizle",
+        "save": "Kaydet",
+        "saveAs": "Farklı Kaydet...",
+        "exportForSharing": "Paylaşım İçin Dışa Aktar",
+        "exportViewportPng": "Görünümü PNG olarak dışa aktar",
+        "exportViewportClipboard": "Görünümü panoya aktar",
+        "filterLibrary": "Filtre Kütüphanesi...",
+        "exit": "Çıkış",
+        "edit": "Düzenle",
+        "undo": "Geri Al",
+        "redo": "Yinele",
+        "cut": "Kes",
+        "duplicateWithConnections": "Bağlantılarla Çoğalt",
+        "formatChain": "Zinciri Düzenle",
+        "view": "Görünüm",
+        "reload": "Yeniden Yükle",
+        "forceReload": "Yeniden Yüklemeye Zorla",
+        "actualSize": "Gerçek Boyut",
+        "zoomIn": "Yakınlaştır",
+        "zoomOut": "Uzaklaştır",
+        "toggleFullScreen": "Tam Ekranı Aç/Kapat",
+        "help": "Yardım",
+        "openHomepage": "chaiNNer'ın Ana Sayfasını Aç",
+        "openGitHub": "chaiNNer'ın GitHub Sayfasını Aç",
+        "joinDiscord": "chaiNNer'ın Discord Sunucusuna Katıl",
+        "about": "chaiNNer Hakkında",
+        "releaseNotes": "Sürüm Notları",
+        "collectSystemInformation": "Sistem bilgilerini topla",
+        "reportIssue": "Hata veya Özellik İsteği Bildir",
+        "previewFitImage": "Görüntüyü Sığdır",
+        "previewActualPixels": "Gerçek Pikseller (1:1)",
+        "previewCycleBackdrop": "Arka Planı Değiştir",
+        "previewAutoFollow": "Çıktıyı Otomatik Takip Et",
+        "previewOutput": "Çıktı #{{id}}",
+        "previewClear": "Önizlemeyi Temizle",
+        "previewHide": "Önizleme Panelini Gizle"
     }
 }

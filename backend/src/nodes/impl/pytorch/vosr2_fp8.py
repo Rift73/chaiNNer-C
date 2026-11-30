@@ -21,8 +21,9 @@ from sanic.log import logger
 
 from api import NodeContext
 
+from ...utils.pinned_download import unreachable
 from .vosr2 import BundlePaths, read_configs
-from .vosr2_download import fetch_files, unreachable
+from .vosr2_download import fetch_files
 from .vosr2_engine_cache import (
     cache_lock,
     compile_worker,

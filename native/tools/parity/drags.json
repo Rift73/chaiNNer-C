@@ -1,0 +1,224 @@
+[
+ {
+  "name": "image-rgb",
+  "schemaId": "chainner:image:load",
+  "inputs": {
+   "0": "C:\\in\\a.png"
+  },
+  "types": {
+   "0": {
+    "type": "named",
+    "name": "Image",
+    "fields": {
+     "width": 1920,
+     "height": 1080,
+     "channels": 3
+    }
+   }
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "image-rgba",
+  "schemaId": "chainner:image:load",
+  "inputs": {
+   "0": "C:\\in\\a.png"
+  },
+  "types": {
+   "0": {
+    "type": "named",
+    "name": "Image",
+    "fields": {
+     "width": 1920,
+     "height": 1080,
+     "channels": 4
+    }
+   }
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "image-gray",
+  "schemaId": "chainner:image:load",
+  "inputs": {
+   "0": "C:\\in\\a.png"
+  },
+  "types": {
+   "0": {
+    "type": "named",
+    "name": "Image",
+    "fields": {
+     "width": 1920,
+     "height": 1080,
+     "channels": 1
+    }
+   }
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "model-4x",
+  "schemaId": "chainner:pytorch:load_model",
+  "inputs": {
+   "0": "C:\\in\\m.pth"
+  },
+  "types": {
+   "0": {
+    "type": "named",
+    "name": "PyTorchModel",
+    "fields": {
+     "scale": 4,
+     "inputChannels": 3,
+     "outputChannels": 3,
+     "arch": {
+      "type": "string-literal",
+      "value": "ESRGAN"
+     },
+     "size": {
+      "type": "string-literal",
+      "value": "64nf23nb"
+     },
+     "subType": {
+      "type": "string-literal",
+      "value": "SR"
+     },
+     "tiling": {
+      "type": "named",
+      "name": "ModelTiling::Supported"
+     }
+    }
+   }
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "model-1x",
+  "schemaId": "chainner:pytorch:load_model",
+  "inputs": {
+   "0": "C:\\in\\m.pth"
+  },
+  "types": {
+   "0": {
+    "type": "named",
+    "name": "PyTorchModel",
+    "fields": {
+     "scale": 1,
+     "inputChannels": 3,
+     "outputChannels": 3,
+     "arch": {
+      "type": "string-literal",
+      "value": "ESRGAN"
+     },
+     "size": {
+      "type": "string-literal",
+      "value": "64nf23nb"
+     },
+     "subType": {
+      "type": "string-literal",
+      "value": "SR"
+     },
+     "tiling": {
+      "type": "named",
+      "name": "ModelTiling::Supported"
+     }
+    }
+   }
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "number",
+  "schemaId": "chainner:utility:number",
+  "inputs": {
+   "0": 5
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "text",
+  "schemaId": "chainner:utility:text",
+  "inputs": {
+   "0": "hello"
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "folder",
+  "schemaId": "chainner:utility:directory",
+  "inputs": {
+   "0": "C:\\in"
+  },
+  "port": 0,
+  "direction": "output"
+ },
+ {
+  "name": "in-upscale-model",
+  "schemaId": "chainner:pytorch:upscale_image",
+  "inputs": {},
+  "port": 0,
+  "direction": "input"
+ },
+ {
+  "name": "in-upscale-image",
+  "schemaId": "chainner:pytorch:upscale_image",
+  "inputs": {},
+  "port": 1,
+  "direction": "input"
+ },
+ {
+  "name": "in-resize-image",
+  "schemaId": "chainner:image:resize",
+  "inputs": {},
+  "port": 0,
+  "direction": "input"
+ },
+ {
+  "name": "in-view-image",
+  "schemaId": "chainner:image:view",
+  "inputs": {},
+  "port": 0,
+  "direction": "input"
+ },
+ {
+  "name": "in-math-a",
+  "schemaId": "chainner:utility:math",
+  "inputs": {},
+  "port": 0,
+  "direction": "input"
+ },
+ {
+  "name": "in-save-directory",
+  "schemaId": "chainner:image:save",
+  "inputs": {},
+  "port": 1,
+  "direction": "input"
+ },
+ {
+  "name": "in-vs-resize-clip",
+  "schemaId": "chainner:vapoursynth:resize",
+  "inputs": {},
+  "port": 0,
+  "direction": "input"
+ },
+ {
+  "name": "in-save-video-sequence",
+  "schemaId": "chainner:image:save_video",
+  "inputs": {},
+  "port": 0,
+  "direction": "input"
+ },
+ {
+  "name": "load-video-planes-frame-unavailable",
+  "schemaId": "chainner:image:load_video",
+  "inputs": { "3": "planes" },
+  "port": 0,
+  "direction": "output"
+ }
+]

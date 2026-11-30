@@ -376,7 +376,7 @@ label = "Draw text on the frames (akarin.Text)"
 labels = { text = "Text", alignment = "Position (numpad 1-9)", scale = "Text size", prop = "Store in property instead", strict = "Stop on format errors (0/1)", vspipe = "Also when encoding (0/1)" }
 
 [method."akarin.Cambi"]
-family = "Deband and Grain"
+family = "Measure"
 label = "Banding score (Cambi)"
 labels = { window_size = "Window size", topk = "Worst share pooled", tvi_threshold = "Visibility threshold", scores = "Per-scale scores (0/1)", scaling = "Score scaling" }
 

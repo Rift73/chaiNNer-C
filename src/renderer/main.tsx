@@ -16,6 +16,7 @@ import { AlertBoxContext, AlertType } from './contexts/AlertBoxContext';
 import { BackendContext } from './contexts/BackendContext';
 import { DependencyProvider } from './contexts/DependencyContext';
 import { ExecutionProvider } from './contexts/ExecutionContext';
+import { FilterLibraryProvider } from './contexts/FilterLibraryContext';
 import { GlobalProvider } from './contexts/GlobalNodeState';
 import { NodeDocumentationProvider } from './contexts/NodeDocumentationContext';
 import { useIpcRendererListener } from './hooks/useIpcRendererListener';
@@ -148,28 +149,30 @@ export const Main = memo(() => {
                 <NodeDocumentationProvider>
                     <ExecutionProvider>
                         <DependencyProvider>
-                            <HistoryProvider>
-                                <VStack
-                                    bg="var(--window-bg)"
-                                    h="100vh"
-                                    overflow="hidden"
-                                    p={2}
-                                    w="100vw"
-                                >
-                                    <Header />
-                                    <HStack
-                                        h="calc(100vh - 80px)"
-                                        w="full"
+                            <FilterLibraryProvider>
+                                <HistoryProvider>
+                                    <VStack
+                                        bg="var(--window-bg)"
+                                        h="100vh"
+                                        overflow="hidden"
+                                        p={2}
+                                        w="100vw"
                                     >
-                                        <NodeSelector />
-                                        <ReactFlowBox
-                                            edgeTypes={edgeTypes}
-                                            nodeTypes={nodeTypes}
-                                            wrapperRef={reactFlowWrapper}
-                                        />
-                                    </HStack>
-                                </VStack>
-                            </HistoryProvider>
+                                        <Header />
+                                        <HStack
+                                            h="calc(100vh - 80px)"
+                                            w="full"
+                                        >
+                                            <NodeSelector />
+                                            <ReactFlowBox
+                                                edgeTypes={edgeTypes}
+                                                nodeTypes={nodeTypes}
+                                                wrapperRef={reactFlowWrapper}
+                                            />
+                                        </HStack>
+                                    </VStack>
+                                </HistoryProvider>
+                            </FilterLibraryProvider>
                         </DependencyProvider>
                     </ExecutionProvider>
                 </NodeDocumentationProvider>

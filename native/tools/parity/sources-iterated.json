@@ -1,0 +1,8 @@
+[
+  {"name": "load-images", "schemaId": "chainner:image:load_images", "output": 0, "inputs": {"0": "C:/in"}},
+  {"name": "load-images-index", "schemaId": "chainner:image:load_images", "output": 4, "inputs": {"0": "C:/in"}},
+  {"name": "load-video", "schemaId": "chainner:image:load_video", "output": 0, "inputs": {"0": "C:/in/v.mp4"}},
+  {"name": "range", "schemaId": "chainner:utility:range", "output": 0, "inputs": {}},
+  {"name": "clip-frames", "schemaId": "chainner:vapoursynth:clip_frames", "output": 0, "inputs": {}},
+  {"name": "load-images-dir", "schemaId": "chainner:image:load_images", "output": 1, "inputs": {"0": "C:/in"}}
+]

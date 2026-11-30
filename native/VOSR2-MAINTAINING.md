@@ -18,8 +18,8 @@ with FP8). In `backend/src/nodes/impl/pytorch/`:
   same bits. A shape's first call runs plainly, its second is captured, later ones replay; outputs are borrowed until
   the next call of that shape. A capture that runs out of memory leaves its shape plain; one CUDA rejects leaves the process's GPU libraries unusable, so the file
   `vosr2-no-cuda-graphs` in the storage folder keeps later launches from trying, and the node asks for a restart. ROCm's
-  PyTorch always runs plainly. `vosr2_warm_up.py`: at a device's first use, a thread readies the GPU kernels of the
-  small steps (grain, colour, bicubic).
+  PyTorch always runs plainly. `vosr2_warm_up.py`: at a device's first use by a session of compiled stages (TensorRT,
+  MIGraphX), a thread readies the GPU kernels of the small steps (colour, bicubic).
 - `vosr2_context.py` (PyTorch scene focus: `DitPredictor` makes what follows from the time and a window's keys once;
   `Residents` keeps models on the device between stages and runs while they have room, others giving way; Low has one
   model on the device at a time and keeps as many DiT blocks as leave room for two streamed ones), `vosr2_scene.py` (input-only routing and window layout, both backends:
@@ -31,11 +31,7 @@ with FP8). In `backend/src/nodes/impl/pytorch/`:
   re-planned at a cut; 2026-10-14, after detail-, difference- and amount-based seam triggers failed), `vosr2_streaming.py`
   (whole-image VAE in bounded bands; never change a band's size or pad inside the convolution, both change rounding
   that the DiT amplifies; given `room`, a stage's maps, its input included, go to the device when a new block that
-  large fits under the budget: `unreserved_memory`), `vosr2_texture.py` (grain pass, both backends: synthesized grain hashed
-  from seed, frame and pixel position; `GRAIN_GAIN` 1.16 is the choice of 2026-10-13, 1.4 times the bicubic
-  source grain on Castorice 2x; in a video the node keeps the last input, and areas whose fine texture changed get
-  that frame's grain while still areas keep the seed's, 2026-10-14; stateless, so a changed area returns to the
-  seed's grain one still frame later; temporal restorations get no grain, the stabilized output does).
+  large fits under the budget: `unreserved_memory`).
 - `vosr2_trt_models.py` (the eleven `STAGES`, profiles; `attention_grouped` takes keys and values in groups of 8
   for key counts that are multiples of 8, which TensorRT then reads in place where it copies them for any count;
   `DERIVED_STAGES` are made from the hosted graphs, not hosted), `vosr2_trt_rewrite.py`, `vosr2_export.py`,
@@ -139,8 +135,7 @@ The plain path runs for strength 0, outside a loop, or when `iteration.iterated_
 item `lookahead(0)` decides once: at least 1 (Three Frames) or 5 (Persistent Detail's fifth bootstrap observation needs
 frame i + 5) selects peek mode, else past frames only. `peek(0, k)` waits for item i + k; None (no such frame, or it
 failed) ends the sequence, and a gap in item indices starts a new one. Each frame is restored once; TensorRT and
-PyTorch Default restore the next frame on a one-thread pool, settled after the output's grain and before the item
-returns (`settle`). Peek-mode outputs equal the removed Temporal
+PyTorch Default restore the next frame on a one-thread pool, settled before the item returns (`settle`). Peek-mode outputs equal the removed Temporal
 Sequence node's (oracle: that generator, kept in `test_vosr2_temporal_step.py`; 30 GPU frames bit-identical on PyTorch).
 Executor side: ARCHITECTURE section 4.
 
@@ -148,7 +143,7 @@ Executor side: ARCHITECTURE section 4.
 
 `backend/src/vendor/vosr2/`: from ComfyUI-VOSR2 `6a21810b` and VOSR `516f292b` (Apache-2.0), `pos_embed.py` from EVA-02
 (MIT); licences and changes in its `NOTICE.md`. Edits rebuild BF16 engines. CPU tests, `native/tests/test_vosr2*`:
-`.py`, `_fp8` (nodes); `_fp8_fetch` (model and FP8 downloads); `_context`, `_streaming`, `_texture`, `_outer_tiling`; `_trt_rewrite`, `_bf16_pipeline`,
+`.py`, `_fp8` (nodes); `_fp8_fetch` (model and FP8 downloads); `_context`, `_streaming`, `_outer_tiling`; `_trt_rewrite`, `_bf16_pipeline`,
 `_acceleration`, `_replay`, `_stage_cache` (engines); `_trt_plugin` with `test_package_recovery_integration.py`;
 `_temporal`, `_temporal_state`, `_temporal_step`; plus `test_iteration_view.py`, `test_item_window.py`,
 `tests/common/condition.test.ts`; `_migraphx` (the AMD route on the CPU). GPU checks are manual on NVIDIA;

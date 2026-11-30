@@ -73,7 +73,8 @@ class Method:
     choice_docs: Mapping[str, str] = field(default_factory=dict, hash=False)
     # It returns a list of clips (shift_clip_multi), not one clip.
     many: bool = False
-    # A function of the user's files or listed modules.
+    # A function of the user's files or listed modules, or of an installed filter
+    # script.
     user: bool = False
     # How an image goes through it, when it looks only at the current frame
     # (frame_methods.json): "rgb" as an RGBS clip, "yuv" as a YUV444PS one, "luma" as a
@@ -84,6 +85,10 @@ class Method:
     frame_args: Mapping[str, object] = field(default_factory=dict, hash=False)
     # The smallest width and height of an image it takes: below it, its plugin crashes.
     frame_min_side: int = 0
+    # It moves pixels (flips, crops, pads): an image's alpha goes through it too. Its
+    # shipped family says so (catalog.GEOMETRY_FAMILIES), whatever node a user puts it
+    # in.
+    moves_pixels: bool = False
 
 
 def qualified(import_line: str, expr: str) -> tuple[str, str]:

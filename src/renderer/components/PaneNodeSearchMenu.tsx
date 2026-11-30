@@ -1,4 +1,4 @@
-import { CloseIcon, SearchIcon, StarIcon } from '@chakra-ui/icons';
+import { CloseIcon, DownloadIcon, SearchIcon, StarIcon } from '@chakra-ui/icons';
 import {
     Box,
     Center,
@@ -313,6 +313,13 @@ const createMatcher = (
     });
 };
 
+/** The Filter Library's rows below the nodes: the catalog entries to install, then "Add filter...". */
+export interface MenuFilterLibrary {
+    hits: (query: string) => readonly { identifier: string; name: string }[];
+    /** Opens the Filter Library; `identifier`: the entry to select, empty for none. */
+    open: (identifier: string) => void;
+}
+
 interface MenuProps {
     onSelect: (schema: NodeSchema, inputs: Partial<InputData>) => void;
     schemata: readonly NodeSchema[];
@@ -320,10 +327,20 @@ interface MenuProps {
     categories: CategoryMap;
     suggestions: ReadonlySet<SchemaId>;
     featureStates: ReadonlyMap<FeatureId, FeatureState>;
+    /** Offered by the empty canvas's search only. */
+    filterLibrary?: MenuFilterLibrary;
 }
 
 export const Menu = memo(
-    ({ onSelect, schemata, favorites, categories, suggestions, featureStates }: MenuProps) => {
+    ({
+        onSelect,
+        schemata,
+        favorites,
+        categories,
+        suggestions,
+        featureStates,
+        filterLibrary,
+    }: MenuProps) => {
         const { t } = useTranslation();
         const [searchQuery, setSearchQuery] = useState('');
         const [selectedIndex, setSelectedIndex] = useState(0);
@@ -348,6 +365,21 @@ export const Menu = memo(
         );
 
         const { groups, flatGroups } = useMemo(() => matcher(searchQuery), [searchQuery, matcher]);
+        // after the nodes: the entries to install, then "Add filter..." (an empty identifier)
+        const filterRows = useMemo(
+            () =>
+                filterLibrary
+                    ? [
+                          ...filterLibrary.hits(searchQuery),
+                          {
+                              identifier: '',
+                              name: t('filterLibrary.nodeSearch.addFilter', 'Add filter...'),
+                          },
+                      ]
+                    : [],
+            [filterLibrary, searchQuery, t]
+        );
+        const rowCount = flatGroups.length + filterRows.length;
 
         const onClickHandler = useCallback(
             (item: GroupItem) => {
@@ -356,21 +388,30 @@ export const Menu = memo(
             },
             [changeSearchQuery, onSelect]
         );
+        const onFilterRowClick = useCallback(
+            (identifier: string) => {
+                changeSearchQuery('');
+                filterLibrary?.open(identifier);
+            },
+            [changeSearchQuery, filterLibrary]
+        );
         const onEnterHandler = useCallback(() => {
             if (selectedIndex >= 0 && selectedIndex < flatGroups.length) {
                 onClickHandler(flatGroups[selectedIndex]);
+            } else if (selectedIndex >= flatGroups.length && selectedIndex < rowCount) {
+                onFilterRowClick(filterRows[selectedIndex - flatGroups.length].identifier);
             }
-        }, [flatGroups, onClickHandler, selectedIndex]);
+        }, [flatGroups, filterRows, rowCount, onClickHandler, onFilterRowClick, selectedIndex]);
 
         const keydownHandler = useCallback(
             (e: KeyboardEvent) => {
                 if (e.key === 'ArrowDown') {
-                    setSelectedIndex((i) => clampWithWrap(0, flatGroups.length - 1, i + 1));
+                    setSelectedIndex((i) => clampWithWrap(0, rowCount - 1, i + 1));
                 } else if (e.key === 'ArrowUp') {
-                    setSelectedIndex((i) => clampWithWrap(0, flatGroups.length - 1, i - 1));
+                    setSelectedIndex((i) => clampWithWrap(0, rowCount - 1, i - 1));
                 }
             },
-            [flatGroups]
+            [rowCount]
         );
         useEffect(() => {
             window.addEventListener('keydown', keydownHandler);
@@ -497,6 +538,42 @@ export const Menu = memo(
                             </Box>
                         );
                     })}
+
+                    {filterLibrary && (
+                        <Box>
+                            <HStack
+                                borderRadius="md"
+                                mx={1}
+                                py={0.5}
+                            >
+                                <DownloadIcon
+                                    boxSize={3}
+                                    color="blue.400"
+                                />
+                                <Text fontSize="xs">
+                                    {t(
+                                        'filterLibrary.nodeSearch.available',
+                                        'Available to install'
+                                    )}
+                                </Text>
+                            </HStack>
+                            {filterRows.map((row, rowIndex) => {
+                                const isSelected = selectedIndex === flatGroups.length + rowIndex;
+                                return (
+                                    <SchemaItem
+                                        accentColor="#4299E1"
+                                        icon="MdFilterAlt"
+                                        isFavorite={false}
+                                        isSelected={isSelected}
+                                        key={row.identifier || 'add-filter'}
+                                        name={row.name}
+                                        scrollRef={isSelected ? scrollRef : undefined}
+                                        onClick={() => onFilterRowClick(row.identifier)}
+                                    />
+                                );
+                            })}
+                        </Box>
+                    )}
 
                     {groups.length === 0 && (
                         <Center

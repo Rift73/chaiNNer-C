@@ -1,10 +1,14 @@
 /* The run engine's Python boundary: Value <-> Python conversion, NodeError/Aborted <-> Python exceptions, and the
  * test entries run_native and native_schema_ids (native/tests/native_differential.py). */
 #include "engine.hpp"
+#include "numpy_pool.hpp"
 
 #include <pybind11/gil_safe_call_once.h>
 #include <pybind11/numpy.h>
 
+#include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <exception>
 #include <limits>
 #include <mutex>
@@ -19,7 +23,7 @@ constexpr const char *image_capsule = "chainner_c.run.image";
 
 /* The Python names the conversion uses, imported at the first conversion. */
 struct Names {
-    py::object path, path_type, enumeration, color, seed, lazy, aborted, generator, require;
+    py::object path, path_type, enumeration, color, seed, lazy, aborted, generator, require, ndarray_type;
 };
 
 const Names &names()
@@ -29,6 +33,7 @@ const Names &names()
         .call_once_and_store_result([] {
             py::module_ pathlib = py::module_::import("pathlib");
             py::module_ api = py::module_::import("api");
+            py::module_ numpy = py::module_::import("numpy");
             return Names{pathlib.attr("Path"),
                          py::type::of(pathlib.attr("Path")()),
                          py::module_::import("enum").attr("Enum"),
@@ -37,7 +42,8 @@ const Names &names()
                          api.attr("Lazy"),
                          api.attr("Aborted"),
                          api.attr("Generator"),
-                         py::module_::import("numpy").attr("require")};
+                         numpy.attr("require"),
+                         numpy.attr("ndarray")};
         })
         .get_stored();
 }
@@ -390,6 +396,102 @@ py::list native_schema_ids()
     return ids;
 }
 
+/* Trusted internal backing-bounds query for immutable views over truly engine-owned pooled ImageStorage.
+ * Returns (root_address, billed_bytes) only when `object` is an exact read-only native float32 NumPy array whose
+ * `.base` chain consists of exact read-only non-object ndarrays ending at `engine_storage` with pooled storage
+ * (`!owner && bytes() > 0`) and whose elements lie strictly within `[root, root + storage->bytes())`.
+ * `billed_bytes` is `max(storage->bytes(), cn_numpy_pool_live_capacity(storage->data()))` so reused oversized pool
+ * blocks are billed at actual committed capacity while pixel bounds remain strictly within `ImageStorage::bytes()`.
+ * Returns None for borrowed Python storage, writable arrays, subclasses, or any unverified/out-of-bounds view. */
+py::object engine_image_backing(py::handle object)
+{
+    const auto *ndarray_type = reinterpret_cast<PyTypeObject *>(names().ndarray_type.ptr());
+    auto is_exact_ndarray = [ndarray_type](py::handle h) noexcept { return Py_TYPE(h.ptr()) == ndarray_type; };
+
+    if (!is_exact_ndarray(object)) return py::none();
+    py::array arr = py::reinterpret_borrow<py::array>(object);
+    if (arr.writeable()) return py::none();
+
+    constexpr char native_order = std::endian::native == std::endian::little ? '<' : '>';
+    const py::dtype dt = arr.dtype();
+    const char order = dt.byteorder();
+    if (dt.has_fields() || dt.kind() != 'f' || dt.itemsize() != py::ssize_t(sizeof(float)) ||
+        (order != '=' && order != '|' && order != native_order))
+        return py::none();
+
+    std::shared_ptr<const ImageStorage> storage;
+    py::object current = py::reinterpret_borrow<py::object>(object);
+    std::vector<const void *> seen;
+    seen.reserve(8);
+    for (int depth = 0; depth < 32; ++depth) {
+        if (!is_exact_ndarray(current)) return py::none();
+        if (std::find(seen.begin(), seen.end(), current.ptr()) != seen.end()) return py::none();
+        seen.push_back(current.ptr());
+
+        py::array cur_arr = py::reinterpret_borrow<py::array>(current);
+        if (cur_arr.writeable()) return py::none();
+        const py::dtype cur_dt = cur_arr.dtype();
+        if (cur_dt.has_fields() || cur_dt.kind() == 'O') return py::none();
+
+        if (auto found = engine_storage(cur_arr)) {
+            storage = std::move(found);
+            break;
+        }
+        py::object base = cur_arr.base();
+        if (!base || base.is_none()) return py::none();
+        current = std::move(base);
+    }
+
+    if (!storage || storage->owner().handle || storage->bytes() == 0 || !storage->data()) return py::none();
+
+    const uintptr_t root_lo = reinterpret_cast<uintptr_t>(storage->data());
+    const size_t logical_bytes = storage->bytes();
+    if (logical_bytes > std::numeric_limits<uintptr_t>::max() - root_lo) return py::none();
+    const uintptr_t logical_hi = root_lo + logical_bytes;
+
+    const py::ssize_t ndim = arr.ndim();
+    if (ndim <= 0) return py::none();
+    const uintptr_t itemsize = static_cast<uintptr_t>(arr.itemsize());
+    const uintptr_t data_addr = reinterpret_cast<uintptr_t>(arr.data());
+    if (data_addr < root_lo || data_addr > logical_hi) return py::none();
+
+    uint64_t count = 1;
+    uintptr_t min_offset = 0;
+    uintptr_t max_offset = 0;
+    for (py::ssize_t d = 0; d < ndim; ++d) {
+        const py::ssize_t dim = arr.shape(d);
+        if (dim <= 0) return py::none();
+        const uint64_t udim = static_cast<uint64_t>(dim);
+        if (udim > std::numeric_limits<size_t>::max() / count) return py::none();
+        count *= udim;
+
+        const uint64_t steps = udim - 1;
+        if (steps == 0) continue;
+        const py::ssize_t stride = arr.strides(d);
+        const uint64_t abs_stride =
+            stride < 0 ? static_cast<uint64_t>(-(stride + 1)) + 1u : static_cast<uint64_t>(stride);
+        if (abs_stride > std::numeric_limits<uintptr_t>::max() / steps) return py::none();
+        const uintptr_t reach = static_cast<uintptr_t>(steps * abs_stride);
+        if (stride < 0) {
+            if (reach > std::numeric_limits<uintptr_t>::max() - min_offset) return py::none();
+            min_offset += reach;
+        } else {
+            if (reach > std::numeric_limits<uintptr_t>::max() - max_offset) return py::none();
+            max_offset += reach;
+        }
+    }
+    if (count > std::numeric_limits<size_t>::max() / itemsize) return py::none();
+    if (min_offset > data_addr - root_lo) return py::none();
+    if (max_offset > logical_hi - data_addr) return py::none();
+    if (itemsize > (logical_hi - data_addr) - max_offset) return py::none();
+
+    const size_t pooled_cap = cn_numpy_pool_live_capacity(storage->data());
+    const size_t billed_bytes = std::max(logical_bytes, pooled_cap);
+    if (billed_bytes > std::numeric_limits<uintptr_t>::max() - root_lo) return py::none();
+
+    return py::make_tuple(py::int_(root_lo), py::int_(billed_bytes));
+}
+
 }  // namespace
 
 namespace {
@@ -591,6 +693,13 @@ void cn_bind_run_engine(py::module_ &module)
                "returns its outputs before output enforcement, images as read-only float32 arrays. A generator "
                "returns [an api.Generator over its native items, *static outputs].");
     module.def("native_schema_ids", &cn::run::native_schema_ids, "The schema ids with a native entry point, sorted.");
+    module.def(
+        "engine_image_backing",
+        &cn::run::engine_image_backing,
+        py::arg("array"),
+        "For an immutable plain native float32 NumPy view strictly within truly engine-owned pooled "
+        "ImageStorage, returns (root_address, root_bytes) for internal backing accounting; returns None "
+        "for borrowed, writable, opaque, or out-of-bounds arrays.");
     module.def(
         "run_engine_value",
         [](py::handle value, bool normalize) {

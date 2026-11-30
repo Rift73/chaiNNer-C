@@ -3,7 +3,6 @@ TensorRT FP8 graph set; and the BF16 copy of the model's DiT."""
 
 from __future__ import annotations
 
-import errno
 import json
 import os
 import shutil
@@ -11,7 +10,6 @@ from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
-import requests
 import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
@@ -19,98 +17,13 @@ from sanic.log import logger
 
 from api import NodeContext
 
+from ...utils.pinned_download import CHUNK, download
 from ...utils.utils import file_identity
 from .vosr2 import BundlePaths
 from .vosr2_engine_cache import file_lock, forget_hash, stored_hash, write_json
 from .vosr2_official import FILES, REVISION
 
 MODEL_HOST = "https://huggingface.co/CSWRY/VOSR/resolve/"
-CHUNK = 4 * 1024 * 1024
-
-
-def unreachable(url: str, error: requests.RequestException) -> RuntimeError:
-    if isinstance(error, requests.HTTPError) and error.response is not None:
-        return RuntimeError(
-            f"The server answered HTTP {error.response.status_code} for {url}."
-        )
-    return RuntimeError(
-        f"Could not download {url}: {error}. Check the internet connection and run "
-        "again; finished and partial files are kept."
-    )
-
-
-def download(
-    context: NodeContext,
-    target: Path,
-    entry: dict,
-    advance: Callable[[int], None],
-    file_digest: Callable[[Path], str],
-    forget_digest: Callable[[Path], None],
-) -> None:
-    """Resume a partial file when the server honours ranges; publish, then verify the
-    published file on disk. The caller holds the folder's download lock."""
-    url = entry["url"]
-    part = target.with_name(target.name + ".part")
-    size = entry["size"]
-    offset = part.stat().st_size if part.is_file() else 0
-    if offset > size:
-        part.unlink()
-        offset = 0
-    try:
-        if offset < size:
-            headers = {"Range": f"bytes={offset}-"} if offset else None
-            with requests.get(
-                url, headers=headers, stream=True, timeout=(15, 60)
-            ) as response:
-                response.raise_for_status()
-                resumed = response.status_code == 206 and response.headers.get(
-                    "Content-Range", ""
-                ).startswith(f"bytes {offset}-")
-                if offset and not resumed:
-                    if response.status_code != 200:
-                        raise RuntimeError(
-                            f"The server answered HTTP {response.status_code} "
-                            f"for a partial {url}."
-                        )
-                    # The server ignored the range: start this file again.
-                    advance(-offset)
-                    offset = 0
-                with part.open("ab" if offset else "wb") as output:
-                    for chunk in response.iter_content(CHUNK):
-                        context.suspend()
-                        output.write(chunk)
-                        offset += len(chunk)
-                        if offset > size:
-                            break
-                        advance(len(chunk))
-    except requests.RequestException as error:
-        raise unreachable(url, error) from error
-    except OSError as error:
-        if error.errno == errno.ENOSPC:
-            raise RuntimeError(
-                f"The disk holding {target.parent} is full. Free some space and run "
-                "again; the download resumes where it stopped."
-            ) from error
-        raise
-    if offset < size:
-        raise RuntimeError(
-            f"The download of {target.name} stopped at {offset:,} of {size:,} bytes. "
-            "Run again to resume it."
-        )
-    mismatch = RuntimeError(
-        f"The downloaded {target.name} does not match its SHA-256, so it was "
-        "deleted. Run again to download it again."
-    )
-    if offset > size:
-        part.unlink()
-        raise mismatch
-    forget_digest(target)
-    os.replace(part, target)
-    # The bytes on disk are what later runs load, not the bytes received.
-    if file_digest(target) != entry["sha256"]:
-        forget_digest(target)
-        target.unlink()
-        raise mismatch
 
 
 def fetch_files(
@@ -175,7 +88,28 @@ def fetch_files(
         for name, entry in pending.items():
             target = folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            download(context, target, entry, advance, file_digest, forget_digest)
+            download(
+                target,
+                entry["url"],
+                advance,
+                context.suspend,
+                entry["sha256"],
+                entry["size"],
+                file_digest,
+                forget_digest,
+                CHUNK,
+            )
+
+
+def pinned_files(
+    host: str, revision: str, files: tuple[tuple[str, str, int, str], ...]
+) -> dict[str, dict]:
+    """fetch_files' files for pinned entries (remote name, local name, size, SHA-256)
+    served at host/revision/remote name."""
+    return {
+        local: {"size": size, "sha256": digest, "url": f"{host}{revision}/{remote}"}
+        for remote, local, size, digest in files
+    }
 
 
 def model_folder(storage_dir: Path) -> Path:
@@ -219,14 +153,7 @@ def ensure_model(context: NodeContext) -> BundlePaths:
     fetch_files(
         context,
         folder,
-        {
-            local: {
-                "size": size,
-                "sha256": digest,
-                "url": f"{MODEL_HOST}{REVISION}/{remote}",
-            }
-            for remote, local, size, digest in FILES
-        },
+        pinned_files(MODEL_HOST, REVISION, FILES),
         lambda path: stored_hash(path, folder.parent),
         lambda path: forget_hash(path, folder.parent),
         "the VOSR 2.0 model",

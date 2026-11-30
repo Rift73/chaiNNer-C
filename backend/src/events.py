@@ -69,6 +69,7 @@ class ExecutionErrorData(TypedDict):
     exception: str
     exceptionTrace: str
     source: ExecutionErrorSource | None
+    token: NotRequired[str]
 
 
 class ExecutionErrorEvent(TypedDict):
@@ -78,6 +79,7 @@ class ExecutionErrorEvent(TypedDict):
 
 class ExecutionWarningData(TypedDict):
     message: str
+    token: NotRequired[str]
 
 
 class ExecutionWarningEvent(TypedDict):
@@ -87,6 +89,7 @@ class ExecutionWarningEvent(TypedDict):
 
 class ChainStartData(TypedDict):
     nodes: list[str]
+    token: NotRequired[str]
 
 
 class ChainStartEvent(TypedDict):
@@ -96,6 +99,7 @@ class ChainStartEvent(TypedDict):
 
 class NodeStartData(TypedDict):
     nodeId: NodeId
+    token: NotRequired[str]
 
 
 class NodeStartEvent(TypedDict):
@@ -110,6 +114,7 @@ class NodeProgressData(TypedDict):
     index: int
     total: int
     eta: float
+    token: NotRequired[str]
 
 
 class NodeProgressUpdateEvent(TypedDict):
@@ -125,6 +130,7 @@ class NodeBroadcastData(TypedDict):
     # A run with preview sizes (a seek's): the views' widths its previews were made for;
     # absent for a run that made every preview.
     previewSizes: NotRequired[list[int]]
+    token: NotRequired[str]
 
 
 class NodeBroadcastEvent(TypedDict):
@@ -135,6 +141,7 @@ class NodeBroadcastEvent(TypedDict):
 class NodeFinishData(TypedDict):
     nodeId: NodeId
     executionTime: float
+    token: NotRequired[str]
 
 
 class NodeFinishEvent(TypedDict):

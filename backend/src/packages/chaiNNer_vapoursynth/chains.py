@@ -41,9 +41,8 @@ from .settings import get_settings
 NAMED_CLIPS = 16
 # Frames to Clip's temporary files older than this go when the package loads.
 OLD_FILE_HOURS = 24
-# The family whose methods move pixels: an image's alpha goes along with them.
-GEOMETRY_FAMILY = "Resize"
-# So does a resize's source window, in any family, at the same size too.
+# An image's alpha goes through a method that moves pixels (Method.moves_pixels), and
+# through a resize with a source window, in any family, at the same size too.
 SOURCE_WINDOW = re.compile(r"\bsrc_(left|top|width|height)\s*=")
 
 
@@ -291,7 +290,7 @@ def image_node_output(
         cast("list[np.ndarray]", images),
         build,
         method.frame_route,
-        method.family == GEOMETRY_FAMILY or bool(SOURCE_WINDOW.search(written.stmt)),
+        method.moves_pixels or bool(SOURCE_WINDOW.search(written.stmt)),
     )
 
 

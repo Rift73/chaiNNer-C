@@ -188,6 +188,14 @@ export const setMainMenu = ({ mainWindow, menuData, enabled = false }: MainMenuA
                     },
                     enabled,
                 },
+                { type: 'separator' },
+                {
+                    label: 'Filter Library...',
+                    click: () => {
+                        mainWindow.webContents.send('open-filter-library');
+                    },
+                    enabled,
+                },
                 ...(!isMac ? [{ type: 'separator' }, { role: 'quit', enabled }] : []),
             ],
         },

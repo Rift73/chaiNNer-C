@@ -1,0 +1,13 @@
+// Stock accent order (accentColors.ts) and default/ComfortUI colors (colors.scss).
+SOCKET_ACCENT(kTypeDirectory,      0x805ad5u, 0xdb7f85u)
+SOCKET_ACCENT(kTypeImage,          0xd69e2eu, 0x67b6f4u)
+SOCKET_ACCENT(kTypeNumber,         0x3182ceu, 0xf9d600u)
+SOCKET_ACCENT(kTypeString,         0x10b52cu, 0x72e4b9u)
+SOCKET_ACCENT(kTypeBool,           0x319795u, 0xbc72e4u)
+SOCKET_ACCENT(kTypeColor,          0xffffffu, 0xffffffu)
+SOCKET_ACCENT(kTypePyTorchModel,   0xdd6b20u, 0xfbae2eu)
+SOCKET_ACCENT(kTypeOnnxModel,      0x63b3edu, 0xac9fdcu)
+SOCKET_ACCENT(kTypeNcnnNetwork,    0xed64a6u, 0xae5354u)
+SOCKET_ACCENT(kTypeTensorRtEngine, 0x76b900u, 0x90c41cu)
+SOCKET_ACCENT(kTypeMiGraphX,       0xed1c24u, 0xff5a5fu)
+SOCKET_ACCENT(kTypeVideoClip,      0xd946efu, 0xf472d0u)

@@ -1,0 +1,814 @@
+{
+ "schema": 1,
+ "catalog_sha256": "b4ce97b1aeaa133ae9c472b9a7c6d36ab42c91a86cf0c209097dc6552a17da5f",
+ "packages": {
+  "com.julek.abrz": {
+   "version": "r1",
+   "api": 4
+  },
+  "autocrop.infiistgott.info": {
+   "version": "0.1",
+   "api": 3
+  },
+  "info.akarin.vsplugin": {
+   "version": "v0.96",
+   "api": 3
+  },
+  "github.tianzerl.anime4kcpp": {
+   "version": "v3.2.0",
+   "api": 4
+  },
+  "com.vapoursynth.arearesize": {
+   "version": "r2",
+   "api": 3
+  },
+  "com.yuygfgg.areafilter": {
+   "version": "R2",
+   "api": 4
+  },
+  "com.ropagr.ares": {
+   "version": "v0.4.0",
+   "api": 4
+  },
+  "ru.artyfox.plugins": {
+   "version": "R21",
+   "api": 4
+  },
+  "com.nodame.asharp": {
+   "version": "v1",
+   "api": 3
+  },
+  "com.masaiki.assrender": {
+   "version": "0.38.2",
+   "api": 3
+  },
+  "com.ropagr.atools": {
+   "version": "v0.1.0",
+   "api": 4
+  },
+  "com.yuygfgg.atwt": {
+   "version": "R2",
+   "api": 4
+  },
+  "eoe-nephren.average": {
+   "version": "v0.5.0-beta",
+   "api": 3
+  },
+  "com.vapoursynth.avisource": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.julek.vszip": {
+   "version": "R13",
+   "api": 4
+  },
+  "net.nlzy.vsw2xnvk": {
+   "version": "r5",
+   "api": 3
+  },
+  "net.nlzy.vsw2xnvk.models": {
+   "version": "r0.1",
+   "api": 0
+  },
+  "com.nodame.awarpsharp2": {
+   "version": "v4",
+   "api": 3
+  },
+  "com.zonked.awarpsharp2": {
+   "version": "r1",
+   "api": 3
+  },
+  "sgt.webp": {
+   "version": "v1.0.10",
+   "api": 4
+  },
+  "com.wolframrhodium.wnnm": {
+   "version": "v3",
+   "api": 3
+  },
+  "com.nodame.wwxd": {
+   "version": "v1.0",
+   "api": 3
+  },
+  "com.xy.vsfilter": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.holywu.yadifmod": {
+   "version": "r10",
+   "api": 3
+  },
+  "com.julek.zbilateral": {
+   "version": "r1",
+   "api": 4
+  },
+  "com.julek.zboxblur": {
+   "version": "R3",
+   "api": 4
+  },
+  "xxx.abc.znedi3": {
+   "version": "r3.3",
+   "api": 4
+  },
+  "com.adub.zscene": {
+   "version": "0.5",
+   "api": 4
+  },
+  "com.adub.zsmooth": {
+   "version": "0.20.0",
+   "api": 4
+  },
+  "xxx.abc.avsproxy": {
+   "version": "r3",
+   "api": 4
+  },
+  "com.holywu.awarp": {
+   "version": "r2",
+   "api": 4
+  },
+  "com.kewenyu.bezier": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.nodame.bifrost": {
+   "version": "v3.0",
+   "api": 4
+  },
+  "com.invalid.identifier.bilateral": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.wolframrhodium.bilateralGPU": {
+   "version": "r14",
+   "api": 3
+  },
+  "com.wolframrhodium.bilateralgpu_rtc": {
+   "version": "r14",
+   "api": 3
+  },
+  "com.vapoursynth.bm3d": {
+   "version": "r8",
+   "api": 3
+  },
+  "com.wolframrhodium.bm3dcpu": {
+   "version": "R2.15",
+   "api": 3
+  },
+  "com.wolframrhodium.bm3dcuda": {
+   "version": "R2.15",
+   "api": 3
+  },
+  "com.wolframrhodium.bm3dcuda_rtc": {
+   "version": "R2.15",
+   "api": 3
+  },
+  "com.wolframrhodium.bm3dhip_amd": {
+   "version": "R2.15",
+   "api": 3
+  },
+  "com.wolframrhodium.bm3dsycl": {
+   "version": "R2.14",
+   "api": 3
+  },
+  "com.wolframrhodium.bm3dsycl.runtimes": {
+   "version": "R2.14",
+   "api": 0
+  },
+  "ng.opusga.bore": {
+   "version": "v1.0.0",
+   "api": 4
+  },
+  "com.vapoursynth.bestsource": {
+   "version": "R19",
+   "api": 4
+  },
+  "com.holywu.bwdif": {
+   "version": "r4.1",
+   "api": 4
+  },
+  "sgt.cambi": {
+   "version": "v1.2.0",
+   "api": 4
+  },
+  "com.holywu.cas": {
+   "version": "r2",
+   "api": 3
+  },
+  "com.julek.checkmate": {
+   "version": "r2",
+   "api": 4
+  },
+  "com.julek.chromanr": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.julek.chromanrcuda": {
+   "version": "r1",
+   "api": 4
+  },
+  "com.nodame.cnr2": {
+   "version": "v1",
+   "api": 3
+  },
+  "com.ifb.colorbars": {
+   "version": "R4",
+   "api": 4
+  },
+  "com.holywu.ctmf": {
+   "version": "r5",
+   "api": 3
+  },
+  "com.holywu.curve": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.dtlnor.cv_ccl": {
+   "version": "v0.2.1",
+   "api": 4
+  },
+  "com.julek.cv_hfs": {
+   "version": "r1",
+   "api": 4
+  },
+  "com.julek.cv_inpaint": {
+   "version": "r1",
+   "api": 4
+  },
+  "com.sources.d2vsource": {
+   "version": "v1.3",
+   "api": 4
+  },
+  "com.nodame.damb": {
+   "version": "v3",
+   "api": 3
+  },
+  "com.holywu.dctfilter": {
+   "version": "r2",
+   "api": 3
+  },
+  "com.holywu.deblock": {
+   "version": "r7.1",
+   "api": 4
+  },
+  "com.nodame.decross": {
+   "version": "v1",
+   "api": 3
+  },
+  "com.nodame.dedot": {
+   "version": "v1",
+   "api": 3
+  },
+  "in.7086.delogohd": {
+   "version": "r12",
+   "api": 3
+  },
+  "com.holywu.depan": {
+   "version": "r1",
+   "api": 3
+  },
+  "tegaf.asi.xe": {
+   "version": "r11",
+   "api": 4
+  },
+  "com.vapoursynth.descratch": {
+   "version": "R3",
+   "api": 4
+  },
+  "com.holywu.dfttest": {
+   "version": "r7",
+   "api": 3
+  },
+  "io.github.amusementclub.dfttest2_cpu": {
+   "version": "v10",
+   "api": 3
+  },
+  "io.github.amusementclub.dfttest2_cuda": {
+   "version": "v10",
+   "api": 3
+  },
+  "io.github.amusementclub.dfttest2_cuda_runtime": {
+   "version": "v10",
+   "api": 0
+  },
+  "com.nodame.degrainmedian": {
+   "version": "v1",
+   "api": 3
+  },
+  "com.vapoursynth.dmetrics": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.vapoursynth.dotkill": {
+   "version": "R2",
+   "api": 3
+  },
+  "org.dovi.dovi": {
+   "version": "2.3.3",
+   "api": 0
+  },
+  "com.wolframrhodium.dpid": {
+   "version": "r6",
+   "api": 3
+  },
+  "com.kewenyu.draw": {
+   "version": "r3",
+   "api": 3
+  },
+  "the.weather.channel": {
+   "version": "r3",
+   "api": 4
+  },
+  "com.holywu.edgemasks": {
+   "version": "r3.2",
+   "api": 4
+  },
+  "com.holywu.eedi2": {
+   "version": "r7",
+   "api": 3
+  },
+  "com.vapoursynth.eedi3": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.holywu.eedi3": {
+   "version": "r8",
+   "api": 4
+  },
+  "com.yuygfgg.eedi3vk": {
+   "version": "R1.2",
+   "api": 4
+  },
+  "com.julek.ehist": {
+   "version": "r2",
+   "api": 4
+  },
+  "com.nodame.fillborders": {
+   "version": "v2",
+   "api": 3
+  },
+  "com.vapoursynth.felbaker": {
+   "version": "1.0.0",
+   "api": 4
+  },
+  "com.vapoursynth.ffms2": {
+   "version": "5.0",
+   "api": 4
+  },
+  "systems.innocent.fft3dfilter": {
+   "version": "R2",
+   "api": 4
+  },
+  "chikuzen.does.not.have.his.own.domain.avsr": {
+   "version": "1.0.0",
+   "api": 3
+  },
+  "system.Butteraugli.butteraugli": {
+   "version": "r2",
+   "api": 3
+  },
+  "in.7086.delogo": {
+   "version": "v0.4",
+   "api": 3
+  },
+  "systems.innocent.DGMVC": {
+   "version": "v1.0.0",
+   "api": 3
+  },
+  "org.beatrice-raws.fftspectrum": {
+   "version": "r1",
+   "api": 3
+  },
+  "com.vapoursynth.imwri": {
+   "version": "R2",
+   "api": 4
+  },
+  "com.nodame.minideen": {
+   "version": "v2",
+   "api": 3
+  },
+  "in.7086.neo_vd": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.vapoursynth.realsrnv.models": {
+   "version": "r1",
+   "api": 0
+  },
+  "com.nodame.tivtc": {
+   "version": "v2",
+   "api": 3
+  },
+  "io.github.amusementclub.vsmlrt_models": {
+   "version": "v15.16",
+   "api": 0
+  },
+  "sgt.fftspectrum_rs": {
+   "version": "v1.0.13",
+   "api": 4
+  },
+  "org.fftw.fftw3": {
+   "version": "3.3.10",
+   "api": 0
+  },
+  "com.nodame.fieldhint": {
+   "version": "v3",
+   "api": 3
+  },
+  "com.nodame.fluxsmooth": {
+   "version": "v2",
+   "api": 3
+  },
+  "fmtconv": {
+   "version": "r30",
+   "api": 4
+  },
+  "chikuzen.does.not.have.his.own.domain.focus2": {
+   "version": "v1",
+   "api": 3
+  },
+  "tools.mike.fpng": {
+   "version": "1.0",
+   "api": 4
+  },
+  "com.nodame.frfun7": {
+   "version": "v2",
+   "api": 3
+  },
+  "com.deinterlace.ftf": {
+   "version": "r5",
+   "api": 3
+  },
+  "com.julek.gifski": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.holywu.addgrain": {
+   "version": "r10",
+   "api": 4
+  },
+  "com.vapoursynth.grayworld": {
+   "version": "1.0.4",
+   "api": 4
+  },
+  "com.nodame.histogram": {
+   "version": "v2",
+   "api": 3
+  },
+  "com.vapoursynth.hqdn3d": {
+   "version": "r2.0.1",
+   "api": 3
+  },
+  "sgt.hysteresis": {
+   "version": "v1.2.0",
+   "api": 4
+  },
+  "yomiko.collection.iccconvert": {
+   "version": "6.2",
+   "api": 4
+  },
+  "in.7086.it": {
+   "version": "v1.2",
+   "api": 3
+  },
+  "com.vapoursynth.jincresize": {
+   "version": "r7.2",
+   "api": 3
+  },
+  "com.julek.plugin": {
+   "version": "r3",
+   "api": 4
+  },
+  "com.Khanattila.KNLMeansCL": {
+   "version": "v1.1.1",
+   "api": 3
+  },
+  "com.holywu.lghost": {
+   "version": "r1",
+   "api": 3
+  },
+  "com.djatom.libp2p": {
+   "version": "r2",
+   "api": 4
+  },
+  "com.yuygfgg.llvmexpr": {
+   "version": "R4.4",
+   "api": 4
+  },
+  "systems.innocent.lsmas": {
+   "version": "1296.0.0.0",
+   "api": 4
+  },
+  "tools.mike.manipmv": {
+   "version": "1.2.2",
+   "api": 4
+  },
+  "com.nodame.matchhistogram": {
+   "version": "v2",
+   "api": 3
+  },
+  "com.nodame.median": {
+   "version": "v4",
+   "api": 3
+  },
+  "io.github.amusementclub.vs_migraphx": {
+   "version": "v15.16",
+   "api": 3
+  },
+  "com.vapoursynth.misc": {
+   "version": "R2",
+   "api": 4
+  },
+  "com.nodame.motionmask": {
+   "version": "v2",
+   "api": 3
+  },
+  "com.holywu.readmpls": {
+   "version": "r5",
+   "api": 4
+  },
+  "com.nodame.msmoosh": {
+   "version": "v1.1",
+   "api": 3
+  },
+  "com.julek.mtcombmask": {
+   "version": "r1",
+   "api": 4
+  },
+  "com.nodame.mvtools": {
+   "version": "v24",
+   "api": 3
+  },
+  "de.duttke.mvc": {
+   "version": "v0.8.0",
+   "api": 4
+  },
+  "com.nodame.mvsf": {
+   "version": "r9",
+   "api": 3
+  },
+  "io.github.amusementclub.vs_ncnn": {
+   "version": "v15.16",
+   "api": 3
+  },
+  "in.7086.neo_dfttest": {
+   "version": "r12",
+   "api": 3
+  },
+  "in.7086.neo_f3kdb": {
+   "version": "r10",
+   "api": 3
+  },
+  "in.7086.neo_fft3d": {
+   "version": "r13",
+   "api": 3
+  },
+  "in.7086.neo_minideen": {
+   "version": "r11",
+   "api": 3
+  },
+  "in.7086.neo_tmedian": {
+   "version": "r2",
+   "api": 3
+  },
+  "io.github.amusementclub.nlm_cuda": {
+   "version": "v4",
+   "api": 3
+  },
+  "io.github.amusementclub.vs-nlm-ispc": {
+   "version": "v4",
+   "api": 3
+  },
+  "com.deinterlace.nnedi3": {
+   "version": "v12",
+   "api": 3
+  },
+  "com.holywu.nnedi3cl": {
+   "version": "r8",
+   "api": 3
+  },
+  "com.deinterlace.nnedi3.weights": {
+   "version": "r1",
+   "api": 0
+  },
+  "moe.grass.addnoise": {
+   "version": "r4",
+   "api": 4
+  },
+  "com.mio.noisegen": {
+   "version": "r1",
+   "api": 3
+  },
+  "biz.srsfckn.ocr": {
+   "version": "R3",
+   "api": 4
+  },
+  "io.github.amusementclub.vs_onnxruntime": {
+   "version": "v15.16",
+   "api": 3
+  },
+  "io.github.amusementclub.vs_openvino": {
+   "version": "v15.16",
+   "api": 3
+  },
+  "com.vs.placebo": {
+   "version": "v3.3.1",
+   "api": 4
+  },
+  "com.holywu.pp7": {
+   "version": "r4",
+   "api": 3
+  },
+  "com.julek.psm": {
+   "version": "r3",
+   "api": 4
+  },
+  "net.bigjungle.qr": {
+   "version": "Release_1.0.0.0",
+   "api": 3
+  },
+  "com.vapoursynth.realcugannv": {
+   "version": "r2",
+   "api": 3
+  },
+  "com.vapoursynth.realcugannv.models": {
+   "version": "r2",
+   "api": 0
+  },
+  "chikuzen.does.not.have.his.own.domain.reduceflicker": {
+   "version": "0.0.0-VS",
+   "api": 3
+  },
+  "dev.setsugen.reconstruct": {
+   "version": "v0.1.0",
+   "api": 4
+  },
+  "blaze.plugin.remap": {
+   "version": "v1.1",
+   "api": 3
+  },
+  "com.vapoursynth.removedirt": {
+   "version": "v1.1",
+   "api": 4
+  },
+  "dev.setsugen.resize2": {
+   "version": "0.4.0",
+   "api": 4
+  },
+  "com.invalid.identifier.retinex": {
+   "version": "r4",
+   "api": 3
+  },
+  "com.vapoursynth.removegrainsf": {
+   "version": "r5",
+   "api": 3
+  },
+  "com.vapoursynth.removegrainvs": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.vapoursynth.realsrnv": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.mio.sangnom": {
+   "version": "r42",
+   "api": 3
+  },
+  "com.nodame.scxvid": {
+   "version": "v1",
+   "api": 3
+  },
+  "com.nodame.smoothuv": {
+   "version": "v3",
+   "api": 3
+  },
+  "com.vapoursynth.srmdnv": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.vapoursynth.srmdnv.models": {
+   "version": "r1",
+   "api": 0
+  },
+  "com.julek.ssimulacra2": {
+   "version": "r3",
+   "api": 4
+  },
+  "com.nodame.ssiq": {
+   "version": "v1.0",
+   "api": 3
+  },
+  "biz.srsfckn.subtext": {
+   "version": "R5",
+   "api": 4
+  },
+  "com.nodame.tbilateral": {
+   "version": "v4",
+   "api": 3
+  },
+  "com.holywu.tcanny": {
+   "version": "r14",
+   "api": 4
+  },
+  "github.com.emako": {
+   "version": "20181220",
+   "api": 3
+  },
+  "com.djatom.tcm": {
+   "version": "r1",
+   "api": 3
+  },
+  "com.nodame.tcomb": {
+   "version": "v4",
+   "api": 3
+  },
+  "com.holywu.tdeintmod": {
+   "version": "r10",
+   "api": 3
+  },
+  "com.nodame.tedgemask": {
+   "version": "v1",
+   "api": 3
+  },
+  "day.simultaneous.4": {
+   "version": "r5",
+   "api": 4
+  },
+  "denoising.temporal.templinearapproximate": {
+   "version": "r3",
+   "api": 3
+  },
+  "com.djatom.tmc": {
+   "version": "r1",
+   "api": 3
+  },
+  "com.nodame.temporalmedian": {
+   "version": "v1",
+   "api": 3
+  },
+  "com.ifb.tonemap": {
+   "version": "R2",
+   "api": 3
+  },
+  "in.trans.vcm": {
+   "version": "2015-09-10",
+   "api": 3
+  },
+  "io.github.amusementclub.vs_tensorrt": {
+   "version": "v15.16",
+   "api": 3
+  },
+  "com.holywu.ttempsmooth": {
+   "version": "r4.1",
+   "api": 4
+  },
+  "in.vcmohan.cm": {
+   "version": "2026-01-01",
+   "api": 3
+  },
+  "blaze.plugin.vfrtocfr": {
+   "version": "v1.0",
+   "api": 3
+  },
+  "com.mohanvc.vfx": {
+   "version": "2021-10-31",
+   "api": 3
+  },
+  "org.fieliapm.VideoInputSource": {
+   "version": "git:3cf3e05",
+   "api": 3
+  },
+  "org.ivtc.v": {
+   "version": "R1",
+   "api": 4
+  },
+  "com.holywu.vmaf": {
+   "version": "r10",
+   "api": 4
+  },
+  "com.holywu.vsfiltermod": {
+   "version": "r5.2.6",
+   "api": 3
+  },
+  "com.lumen.vship_amd": {
+   "version": "v4.1.0",
+   "api": 4
+  },
+  "com.lumen.vship_nvidia": {
+   "version": "v4.1.0",
+   "api": 4
+  },
+  "io.github.amusementclub.vsmlrt_contrib_models": {
+   "version": "v15.16",
+   "api": 0
+  },
+  "io.github.amusementclub.vsmlrt_ext_models": {
+   "version": "v13.2",
+   "api": 0
+  },
+  "io.github.amusementclub.vsmlrt_hip_migx_runtime": {
+   "version": "v15.16",
+   "api": 0
+  }
+ }
+}

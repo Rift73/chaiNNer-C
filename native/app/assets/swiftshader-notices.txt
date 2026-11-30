@@ -1,0 +1,6 @@
+SwiftShader software Vulkan driver
+
+Extract LICENSES.chromium.zip and open LICENSES.chromium.html to read the
+SwiftShader license and copyright notices. The archive contains the full
+third-party notices from the stock runtime that supplied this Vulkan driver.
+The bundle manifest records the original HTML's size and SHA-256 hash.

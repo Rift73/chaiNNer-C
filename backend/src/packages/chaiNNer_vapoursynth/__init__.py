@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from sanic.log import logger
 
@@ -225,11 +226,27 @@ def vapoursynth_dependencies(glibc: tuple[int, int] | None) -> list[Dependency]:
     if glibc is not None and glibc < NLM_ISPC_PYPI_GLIBC:
         dependencies.append(NLM_ISPC_GLIBC_2_28)
     if vsview_unavailable_reason(glibc) is None:
+        # vsview requires vsjetengine>=2.0.0; pinned so that pip takes no newer one.
+        dependencies.append(
+            Dependency(
+                display_name="vs-jet-engine",
+                pypi_name="vsjetengine",
+                version="2.2.0",
+                size_estimate=46 * KB,
+            )
+        )
         dependencies.append(
             Dependency(
                 display_name="vsview",
                 pypi_name="vsview",
-                version="0.13.0",
+                version="0.15.1+chainner.7",
+                url=(
+                    Path(__file__).resolve().parents[2]
+                    / "dependencies"
+                    / "whls"
+                    / "vsview"
+                    / "vsview-0.15.1+chainner.7-py3-none-any.whl"
+                ).as_uri(),
                 size_estimate=707 * MB,
             )
         )

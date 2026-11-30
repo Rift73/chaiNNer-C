@@ -28,6 +28,7 @@ import { readClipboardForPaste, writeChainToClipboard } from '../clipboard';
 import { writePngDataUrlToClipboard } from '../clipboardImage';
 import { isArmMac, isMac } from '../env';
 import { addBrowserWindow, addFiles, removeFiles } from '../fileWatcher';
+import { sendFilterJob } from '../filters';
 import { getRootDir, installDir } from '../platform';
 import { BrowserWindowWithSafeIpc, ipcMain } from '../safeIpc';
 import { SaveData, SaveFile, openSaveFile } from '../SaveFile';
@@ -137,19 +138,32 @@ const registerEventHandlerPreSetup = (
     });
 
     // dialogs
-    ipcMain.handle('dir-select', (event, dirPath) =>
+    ipcMain.handle('dir-select', (event, dirPath, title = undefined) =>
         showOpenDialog(mainWindow, {
+            title,
             defaultPath: dirPath,
             properties: ['openDirectory', 'createDirectory'],
         })
     );
 
-    ipcMain.handle('file-select', (event, filters, allowMultiple = false, dirPath = undefined) =>
-        showOpenDialog(mainWindow, {
-            filters: [...filters, { name: 'All Files', extensions: ['*'] }],
-            defaultPath: dirPath,
-            properties: allowMultiple ? ['openFile', 'multiSelections'] : ['openFile'],
-        })
+    ipcMain.handle(
+        'file-select',
+        (
+            event,
+            filters,
+            allowMultiple = false,
+            dirPath = undefined,
+            title = undefined,
+            allFiles = true
+        ) =>
+            showOpenDialog(mainWindow, {
+                title,
+                filters: allFiles
+                    ? [...filters, { name: 'All Files', extensions: ['*'] }]
+                    : filters,
+                defaultPath: dirPath,
+                properties: allowMultiple ? ['openFile', 'multiSelections'] : ['openFile'],
+            })
     );
 
     // file IO
@@ -286,6 +300,7 @@ const registerEventHandlerBackendInfo = (
     ipcMain.handle('owns-backend', async () => (await backendPromise).owned);
     ipcMain.handle('get-backend-url', async () => (await backendPromise).url);
     ipcMain.handle('get-python', async () => (await backendPromise).python);
+    ipcMain.handle('filter-job', async (_, job) => sendFilterJob((await backendPromise).url, job));
 
     ipcMain.handle('get-ui-cache', async () => uiCache?.read());
     ipcMain.on('update-ui-cache', (_, data) => {

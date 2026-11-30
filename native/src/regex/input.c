@@ -143,6 +143,34 @@ bool chn_input_is_empty_match(const chn_input *input, chn_input_at at, chn_empty
         return at.pos == 0;
     case CHN_LOOK_END_TEXT:
         return at.pos == input->len;
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+    case CHN_LOOK_START_LINE_CRLF:
+        return at.pos == 0 || previous_char(input, at) == '\n' ||
+            (previous_char(input, at) == '\r' && next_char(input, at) != '\n');
+    case CHN_LOOK_END_LINE_CRLF:
+        return at.pos == input->len || next_char(input, at) == '\r' ||
+            (next_char(input, at) == '\n' && previous_char(input, at) != '\r');
+    case CHN_LOOK_WORD_START_ASCII:
+    case CHN_LOOK_WORD_END_ASCII:
+    case CHN_LOOK_WORD_START_UNICODE:
+    case CHN_LOOK_WORD_END_UNICODE:
+    case CHN_LOOK_WORD_START_HALF_ASCII:
+    case CHN_LOOK_WORD_END_HALF_ASCII:
+    case CHN_LOOK_WORD_START_HALF_UNICODE:
+    case CHN_LOOK_WORD_END_HALF_UNICODE: {
+        const uint32_t c1 = previous_char(input, at), c2 = next_char(input, at);
+        if (input->bytes && input->only_utf8 &&
+            ((c1 == CHN_CHAR_NONE && at.pos != 0) || (c2 == CHN_CHAR_NONE && at.pos != input->len))) return false;
+        const bool unicode = look == CHN_LOOK_WORD_START_UNICODE || look == CHN_LOOK_WORD_END_UNICODE ||
+            look == CHN_LOOK_WORD_START_HALF_UNICODE || look == CHN_LOOK_WORD_END_HALF_UNICODE;
+        const bool before = unicode ? is_word_char(c1) : is_word_byte(c1);
+        const bool after = unicode ? is_word_char(c2) : is_word_byte(c2);
+        if (look == CHN_LOOK_WORD_START_ASCII || look == CHN_LOOK_WORD_START_UNICODE) return !before && after;
+        if (look == CHN_LOOK_WORD_END_ASCII || look == CHN_LOOK_WORD_END_UNICODE) return before && !after;
+        if (look == CHN_LOOK_WORD_START_HALF_ASCII || look == CHN_LOOK_WORD_START_HALF_UNICODE) return !before;
+        return !after;
+    }
+#endif
     case CHN_LOOK_WORD_BOUNDARY:
         return is_word_char(previous_char(input, at)) != is_word_char(next_char(input, at));
     case CHN_LOOK_NOT_WORD_BOUNDARY:

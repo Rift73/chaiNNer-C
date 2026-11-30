@@ -1,0 +1,14 @@
+[
+  {"name": "images+video",
+   "first": {"schemaId": "chainner:image:load_images", "output": 0, "inputs": {"0": "C:/in"}},
+   "second": {"schemaId": "chainner:image:load_video", "output": 0, "inputs": {"0": "C:/in/v.mp4"}}},
+  {"name": "images+images",
+   "first": {"schemaId": "chainner:image:load_images", "output": 0, "inputs": {"0": "C:/in"}},
+   "second": {"schemaId": "chainner:image:load_images", "output": 0, "inputs": {"0": "C:/other"}}},
+  {"name": "images+image",
+   "first": {"schemaId": "chainner:image:load_images", "output": 0, "inputs": {"0": "C:/in"}},
+   "second": {"schemaId": "chainner:image:load", "output": 0, "inputs": {"0": "C:/in/a.png"}}},
+  {"name": "range+images",
+   "first": {"schemaId": "chainner:utility:range", "output": 0, "inputs": {}},
+   "second": {"schemaId": "chainner:image:load_images", "output": 0, "inputs": {"0": "C:/in"}}}
+]

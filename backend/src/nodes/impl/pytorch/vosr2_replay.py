@@ -35,7 +35,12 @@ class Replays:
 
     A capture that CUDA rejects leaves the process's GPU libraries unusable, so a file at
     `no_graphs` then keeps later launches from trying again, and this one must restart.
-    AMD GPUs (ROCm's PyTorch) always run plainly.
+    AMD GPUs (ROCm's PyTorch) always run plainly. `model` names the model in messages.
+
+    With `check_first`, the first graph captured is replayed once and compared with a
+    plain call on the same input (one more call): a graph that differs is not used,
+    and the file at `no_graphs` keeps later launches plain. `checked` says whether that
+    comparison passed.
     """
 
     def __init__(
@@ -43,8 +48,13 @@ class Replays:
         function: Callable[..., torch.Tensor],
         device: torch.device,
         no_graphs: Path,
+        model: str = "VOSR",
+        check_first: bool = False,
     ):
         self.function = function
+        self.model = model
+        self.check_first = check_first
+        self.checked = False
         self.device = device
         self.no_graphs = no_graphs
         self.plain = bool(torch.version.hip) or no_graphs.exists()
@@ -80,16 +90,20 @@ class Replays:
                     graph.capture_end()
         except torch.OutOfMemoryError:
             # Raised by the allocator before CUDA sees the allocation: the process is fine.
-            logger.info("VOSR runs without a CUDA graph: its capture found no memory.")
+            logger.info(
+                "%s runs without a CUDA graph: its capture found no memory.", self.model
+            )
             del graph
             torch.cuda.empty_cache()
             return None
         except RuntimeError as error:
-            logger.exception("VOSR could not capture a CUDA graph on this GPU.")
+            logger.exception(
+                "%s could not capture a CUDA graph on this GPU.", self.model
+            )
             self.no_graphs.touch()
             raise RuntimeError(
-                "VOSR could not capture a CUDA graph on this GPU. Restart chaiNNer-C: "
-                "it will then run VOSR without one."
+                f"{self.model} could not capture a CUDA graph on this GPU. Restart "
+                f"chaiNNer-C: it will then run {self.model} without one."
             ) from error
         return _Captured(inputs, graph, output)
 
@@ -112,4 +126,26 @@ class Replays:
         for target, value in zip(entry.inputs, values, strict=True):
             target.copy_(value)
         entry.graph.replay()
+        if self.check_first and not self.checked:
+            return self._check(entry, values)
         return entry.output
+
+    def _check(
+        self, entry: _Captured, values: tuple[torch.Tensor, ...]
+    ) -> torch.Tensor:
+        """The replayed result against a plain call on the same input; the plain one
+        is returned (the output of a call may be borrowed, so it is copied first)."""
+        replayed = entry.output.clone()
+        plain = self._plain(values)
+        if torch.equal(replayed, plain):
+            self.checked = True
+            return plain
+        logger.warning(
+            "%s's CUDA graph gave another result than the plain call on the same input;"
+            " it runs without CUDA graphs from now on.",
+            self.model,
+        )
+        self.no_graphs.touch()
+        self.plain = True
+        self.captured.clear()
+        return plain

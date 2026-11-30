@@ -1,6 +1,7 @@
 import { Box, Center, HStack } from '@chakra-ui/react';
 import { memo } from 'react';
 import { DependencyManagerButton } from '../DependencyManagerButton';
+import { FilterLibraryButton } from '../FilterLibraryButton';
 import { NodeDocumentationButton } from '../NodeDocumentation/NodeDocumentationModal';
 import { SettingsButton } from '../SettingsModal';
 import { SystemStats } from '../SystemStats';
@@ -31,6 +32,7 @@ export const Header = memo(() => {
                 <SystemStats />
                 <NodeDocumentationButton />
                 <DependencyManagerButton />
+                <FilterLibraryButton />
                 <KoFiButton />
                 <SettingsButton />
             </HStack>

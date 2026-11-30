@@ -42,6 +42,15 @@ size_t chn_ast_error_kind_display(const chn_syntax_error *err, char *buf, size_t
     case CHN_AST_ERR_REPETITION_COUNT_DECIMAL_EMPTY: msg = "repetition quantifier expects a valid decimal"; break;
     case CHN_AST_ERR_REPETITION_COUNT_UNCLOSED: msg = "unclosed counted repetition"; break;
     case CHN_AST_ERR_REPETITION_MISSING: msg = "repetition operator missing expression"; break;
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+    case CHN_AST_ERR_WORD_BOUNDARY_UNCLOSED:
+        msg = "special word boundary assertion is either unclosed or contains an invalid character"; break;
+    case CHN_AST_ERR_WORD_BOUNDARY_UNRECOGNIZED:
+        msg = "unrecognized special word boundary assertion, valid choices are: start, end, start-half or end-half"; break;
+    case CHN_AST_ERR_WORD_BOUNDARY_OR_REPETITION_EOF:
+        msg = "found either the beginning of a special word boundary or a bounded repetition on a \\b with an opening brace, but no closing brace";
+        break;
+#endif
     case CHN_AST_ERR_UNICODE_CLASS_INVALID: msg = "invalid Unicode character class"; break;
     case CHN_AST_ERR_UNSUPPORTED_BACKREFERENCE: msg = "backreferences are not supported"; break;
     case CHN_AST_ERR_UNSUPPORTED_LOOK_AROUND: msg = "look-around, including look-ahead and look-behind, is not supported"; break;

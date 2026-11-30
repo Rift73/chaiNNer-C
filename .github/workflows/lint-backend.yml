@@ -74,5 +74,11 @@ jobs:
             - uses: actions/checkout@v5
             - run: tar -xf tests.tar
             - uses: ./.github/actions/backend-env
+            - name: Processor
+              run: (Get-CimInstance Win32_Processor).Name
             - name: pytest backend/tests
+              # Hosted machines differ in processor. On some, PyTorch's CPU maths library takes an
+              # instruction set the machine reports but faults on, so the tests use its portable paths.
+              env:
+                  ONEDNN_MAX_CPU_ISA: AVX2
               run: ./native/runtime/cpython-3.14.8/Scripts/python -m pytest backend/tests

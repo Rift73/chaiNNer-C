@@ -1,0 +1,122 @@
+chaiNNer native editor icon artwork
+
+Icon paths are rasterized to 64 by 64, eight-bit opacity masks for the shipped
+native editor. The renderer applies the stock theme color at draw time. The
+source map is stock-icon-names.inc. Regenerate the atlas with the repository's
+native/scripts/generate-stock-icons.cjs and pinned stock renderer dependencies.
+
+The PyTorch, ONNX and NCNN paths are the source artwork embedded in chaiNNer's
+src/renderer/components/CustomIcons.tsx. Single-character schema icons use the
+bundled Open Sans font, under the SIL Open Font License 1.1.
+https://github.com/googlefonts/opensans
+
+Schema, category, execution, header, node footer, edge and Settings tab icons from react-icons 4.10.1:
+
+- BiStopwatch: BoxIcons 2.1.4, Atisa, CC BY 4.0.
+  https://github.com/atisawd/boxicons/blob/v2.1.4/LICENSE
+- Bs: Bootstrap Icons 1.10.3, The Bootstrap Authors, MIT.
+  Includes BsFillJournalBookmarkFill from the stock Node Documentation modal.
+  Settings uses BsPaletteFill and BsFillPencilFill.
+  https://github.com/twbs/icons/blob/v1.10.3/LICENSE.md
+- Cg: css.gg 2.0.0, Copyright (c) 2019 css.gg, MIT.
+  https://github.com/astrit/css.gg/tree/2.0.0
+- Fa: Font Awesome Free 5.15.4 by Fonticons, Inc., CC BY 4.0.
+  Settings uses FaPython and FaTools.
+  https://fontawesome.com/license/free
+- GiRolledCloth: Rolled cloth, Delapouite, CC BY 3.0.
+  https://game-icons.net/1x1/delapouite/rolled-cloth.html
+- HiOutlineRefresh: Heroicons 1.0.6, Tailwind Labs, MIT. The stock Dependency Manager's
+  features Refresh button uses this artwork.
+  https://github.com/tailwindlabs/heroicons/tree/v1.0.6
+- Im: IcoMoon Free, Keyamoon, CC BY 4.0.
+  https://github.com/Keyamoon/IcoMoon-Free
+- Io: Ionicons 4.6.3 and 5.5.0, Copyright (c) 2015-present Ionic, MIT.
+  https://github.com/ionic-team/ionicons/tree/v4.6.3
+  https://github.com/ionic-team/ionicons/tree/v5.5.0
+- Md: Material Design Icons, Google, Apache License 2.0.
+  Includes MdContentCopy and MdContentPaste from the stock Note text menu, and
+  MdSettings from the stock Dependency Manager's Advanced button.
+  Also includes the six frame transport glyphs from the stock VideoSeekInput.tsx.
+  https://github.com/google/material-design-icons/tree/511eea577b
+- SiKofi: Simple Icons, CC0 1.0 Universal. The stock Ko-fi button uses this artwork.
+  https://github.com/simple-icons/simple-icons
+  https://creativecommons.org/publicdomain/zero/1.0/
+- TbUnlink: Tabler Icons 2.7.0, MIT. The stock edge disconnect button uses this artwork.
+  https://github.com/tabler/tabler-icons/blob/v2.7.0/LICENSE
+- VscLightbulbAutofix: VS Code Codicons 0.0.32, Microsoft, CC BY 4.0.
+  https://github.com/microsoft/vscode-codicons
+
+Search, Close, SmallClose, Link, Settings, Star, Chevron, the Dependency Manager
+download icon, the alert Copy and Warning icons, and the graph menu Add, Delete,
+Lock, Unlock and Repeat icons come from @chakra-ui/icons 2.1.1, as does the
+checkbox QuestionIcon.
+The checkbox checkmark uses the @chakra-ui/checkbox 2.3.2 polyline with the
+stroke width from chaiNNer's Checkbox.scss. Both Chakra packages use the MIT license.
+The unselected Favorites star uses the same SVG path with stroke only.
+Zoom, fit, lock and unlock artwork comes from @reactflow/controls 11.2.6.
+The copyright and permission notices for the MIT artwork are included below.
+
+CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+MIT License
+
+Copyright 2018 kamijin_fanta <kamijin@live.jp>
+Copyright (c) 2019-2021 The Bootstrap Authors
+Copyright (c) 2019 css.gg
+Copyright (c) 2015-present Ionic (http://ionic.io/)
+Copyright (c) 2019 Segun Adebayo
+Copyright (c) 2019-2023 webkid GmbH
+Copyright (c) 2020-2023 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Windows canvas hand cursors
+
+hand_grab.cur and hand_grabbing.cur come from Chromium ui/resources/cursors.
+https://chromium.googlesource.com/chromium/src/+/146.0.7680.0/ui/resources/cursors/
+
+Copyright 2015 The Chromium Authors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

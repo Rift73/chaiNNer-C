@@ -4,11 +4,14 @@ import asyncio
 import signal
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from functools import wraps
 from json import dumps as stringify
 from json import loads as json_parse
-from typing import Any, Coroutine, Final
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Coroutine, Final, TypeVar
 
 import aiohttp
 import psutil
@@ -18,6 +21,7 @@ from sanic.request import Request
 from sanic.response import HTTPResponse, json
 
 import api
+import leftovers
 from custom_types import UpdateProgressFn
 from dependencies.store import (
     DependencyInfo,
@@ -26,16 +30,21 @@ from dependencies.store import (
     install_dependencies,
     installed_packages,
     replaced,
+    scan_installed_packages,
     uninstall_dependencies,
     unneeded_dependencies,
 )
-from events import BackendEventBroadcast
+from events import BackendEventBroadcast, BackendStatusEvent
 from gpu import amd, nvidia
 from nodes.impl.cors import add_cors
+from nodes.impl.vapoursynth import catalog as vs_catalog
+from nodes.impl.vapoursynth.filters import install, layout, vsrepo_catalog
+from nodes.impl.vapoursynth.filters.suggest import suggest
 from nodes.impl.vapoursynth.user_modules import (
     install_user_modules,
     missing_user_modules,
 )
+from nodes.impl.vapoursynth.vs_paths import vs_python
 from response import (
     CLIENT_GONE,
     RESTART_WORKER_HEADER,
@@ -45,6 +54,8 @@ from response import (
 )
 from server_config import LOG_CONFIG, ServerConfig, SSEFilter
 from server_process_helper import WorkerServer
+
+T = TypeVar("T")
 
 
 class AppContext:
@@ -100,7 +111,12 @@ async def nodes(request: Request):
 @app.route("/run", methods=["POST"])
 async def run(request: Request):
     worker = await AppContext.get(request.app).get_worker()
-    response = await worker.proxy_request(request, timeout=None)
+    # a filter library change that stops the worker waits for its end (filter_job)
+    filter_jobs.runs += 1
+    try:
+        response = await worker.proxy_request(request, timeout=None)
+    finally:
+        filter_jobs.runs -= 1
     await restart_if_broken(worker, response)
     return response
 
@@ -124,6 +140,18 @@ async def run_individual(request: Request):
 
 @app.route("/clear-cache/individual", methods=["POST"])
 async def clear_cache_individual(request: Request):
+    worker = await AppContext.get(request.app).get_worker()
+    return await worker.proxy_request(request)
+
+
+@app.route("/preview/image", methods=["POST"])
+async def preview_image(request: Request):
+    worker = await AppContext.get(request.app).get_worker()
+    return await worker.proxy_request(request)
+
+
+@app.route("/preview/release", methods=["POST"])
+async def preview_release(request: Request):
     worker = await AppContext.get(request.app).get_worker()
     return await worker.proxy_request(request)
 
@@ -301,16 +329,34 @@ def create_update_progress(ctx: AppContext) -> UpdateProgressFn:
 
 
 async def change_dependencies(
-    worker: WorkerServer, job: Coroutine[Any, Any, object]
-) -> None:
-    """Runs a pip install or uninstall with the worker stopped, and starts the worker
-    again also after a failed run. pip runs to its end even if the request closes
-    (the app reloads), and the worker starts only after it."""
-    await worker.stop()
-    try:
-        await worker.run_pip_job(job)
-    finally:
-        await worker.start()
+    worker: WorkerServer,
+    job: Coroutine[Any, Any, T],
+    warnings: list[str] | None = None,
+) -> T:
+    """Runs a pip install or uninstall (or a filter library change) with the worker
+    stopped, returns its result, and starts the worker again also after a failed run.
+    pip runs to its end even if the request closes (the app reloads), and the worker
+    starts only after it. One change at a time: a second waits for the first (a filter
+    library request is refused instead, filter_job). `warnings`: a worker that does
+    not start after a change that succeeded is logged and added there, beside the
+    result, instead of failing the change."""
+    async with worker.package_lock:
+        await worker.stop()
+        try:
+            result = await worker.run_pip_job(job)
+        except BaseException:
+            await worker.start()
+            raise
+        try:
+            await worker.start()
+        except Exception as error:
+            if warnings is None:
+                raise
+            logger.error(
+                f"The worker did not start after the change: {error}", exc_info=True
+            )
+            warnings.append(f"The worker did not start after the change: {error}")
+        return result
 
 
 def shared_distributions(
@@ -437,6 +483,724 @@ async def install_dependencies_request(request: Request):
     except Exception as ex:
         logger.error(f"Error installing dependencies: {ex}", exc_info=True)
         return json({"status": "error", "message": str(ex)}, status=500)
+
+
+# The filter library: VapourSynth filters from vsrepo's catalog or the user's own files,
+# installed into <storage>/vapoursynth/filters (filters/install.py). A failure is
+# {"status": "error", code, message, detail} with an install.CODES code; HTTP 409 for
+# busy, else 400.
+
+
+def no_web_origin(
+    handler: Callable[[Request], Awaitable[HTTPResponse]],
+) -> Callable[[Request], Awaitable[HTTPResponse]]:
+    """A filter library route refuses a request that carries an Origin header (403,
+    forbidden) before any work: a web page sends one, and the native interface, the
+    only client of these routes, sends none. A stage loads native code, so a page that
+    guesses the port must not reach them; cors.py answers their preflight with no
+    permission."""
+
+    @wraps(handler)
+    async def checked(request: Request) -> HTTPResponse:
+        if request.headers.get("Origin") is not None:
+            return json(
+                {
+                    "status": "error",
+                    "code": "forbidden",
+                    "message": "The filter library answers no request from a web page.",
+                    "detail": None,
+                },
+                status=403,
+            )
+        return await handler(request)
+
+    return checked
+
+
+def filter_storage(ctx: AppContext) -> Path:
+    """The VapourSynth storage folder, which every filter library request works on."""
+    if ctx.config.storage_dir is None:
+        raise install.InstallError(
+            "bad_record", "The backend was started without a storage folder."
+        )
+    return Path(ctx.config.storage_dir) / "vapoursynth"
+
+
+def filter_error(error: install.InstallError | layout.LayoutError) -> HTTPResponse:
+    return json(
+        {
+            "status": "error",
+            "code": error.code,
+            "message": str(error),
+            "detail": getattr(error, "detail", None),
+        },
+        status=409 if error.code == "busy" else 400,
+    )
+
+
+def request_field(request: Request, name: str, *default: Any) -> Any:
+    """A field of the request's JSON body, else `default`; a missing field without
+    one is bad_record."""
+    body = request.json if isinstance(request.json, dict) else {}
+    if name in body:
+        return body[name]
+    if not default:
+        raise install.InstallError("bad_record", f"The request has no {name}.")
+    return default[0]
+
+
+def filter_progress(ctx: AppContext) -> install.Progress:
+    """The installer's progress (from its thread) as package-install-status events."""
+    loop = asyncio.get_running_loop()
+
+    def progress(message: str, done: int, total: int | None) -> None:
+        event: BackendStatusEvent = {
+            "event": "package-install-status",
+            "data": {
+                "message": message,
+                "progress": done / total if total else 0.0,
+                "statusProgress": None,
+            },
+        }
+        loop.call_soon_threadsafe(ctx.setup_events.put, event)
+
+    return progress
+
+
+class FilterJobCancelled(Exception):
+    """Raised in a stage's or update's thread by its cancel check. Not a RuntimeError:
+    the installer reports those as the download's failure."""
+
+
+class FilterJobs:
+    """The running filter library job's kind (stage, update, discard, commit, remove,
+    layout), the cancel request of a stage or update, and how many chain runs (/run)
+    are going on."""
+
+    def __init__(self) -> None:
+        self.kind: str | None = None
+        self.cancel = threading.Event()
+        self.runs = 0
+
+    def check_cancel(self) -> None:
+        """The installer's cancel check, called between steps and download chunks."""
+        if self.cancel.is_set():
+            raise FilterJobCancelled("The install was cancelled.")
+
+
+filter_jobs = FilterJobs()
+
+
+def cancelled_reply(error: FilterJobCancelled) -> HTTPResponse:
+    """A cancelled stage or update: not an error (status "cancelled")."""
+    return json(
+        {
+            "status": "cancelled",
+            "code": "cancelled",
+            "message": str(error),
+            "detail": None,
+        }
+    )
+
+
+def vapoursynth_processes(
+    storage: Path, worker_pid: int | None
+) -> list[psutil.Process]:
+    """The processes that may hold the installed filters' files: the worker's process
+    tree (`worker_pid`: the worker, the chain run's frame process, vspipe, the scan, a
+    vsview it opened) and every vsview a chain opened before, which outlives its
+    worker: chains/*/vsview.pid holds its PID and start time (a PID used again by
+    another process is not taken). The host's other children are not among them."""
+    found: list[psutil.Process] = []
+    if worker_pid is not None:
+        try:
+            worker = psutil.Process(worker_pid)
+            found = [worker, *worker.children(recursive=True)]
+        except psutil.NoSuchProcess:
+            # a worker that has ended holds no file
+            found = []
+    for record in storage.glob("chains/*/vsview.pid"):
+        try:
+            pid, started = record.read_text(encoding="utf-8").split()[:2]
+            viewer = psutil.Process(int(pid))
+            if abs(viewer.create_time() - float(started)) < 1:
+                found.append(viewer)
+        except psutil.NoSuchProcess:
+            continue
+        except (OSError, ValueError, psutil.Error) as error:
+            logger.warning(f"The vsview record {record} cannot be used: {error}")
+    return found
+
+
+def end_processes(processes: list[psutil.Process], timeout: float = 10) -> None:
+    """Ends the processes, waiting for each to exit; one that is still running then
+    is in_use."""
+    running = [p for p in processes if p.is_running()]
+    for process in running:
+        try:
+            process.terminate()
+        except psutil.NoSuchProcess:
+            continue
+    _, alive = psutil.wait_procs(running, timeout=timeout)
+    if alive:
+        raise install.InstallError(
+            "in_use",
+            "A VapourSynth process did not end: "
+            + ", ".join(f"{p.name()} ({p.pid})" for p in alive),
+            {"processes": [p.pid for p in alive]},
+        )
+
+
+async def filter_job(
+    ctx: AppContext, kind: str, work: Callable[[], T], restart: bool = False
+) -> T:
+    """Runs `work` in a thread, one filter library or dependency change at a time (a
+    second request gets busy). `restart`: with the worker stopped (change_dependencies),
+    after the VapourSynth processes that may hold the files have ended; the worker
+    starts again whatever happened, and a start that fails after the work succeeded is
+    a warning in the result's `warnings`. Otherwise the worker keeps running. The work
+    runs to its end even if the request closes."""
+    worker = ctx.get_worker_unmanaged()
+    if worker.package_lock.locked():
+        raise install.InstallError(
+            "busy", "Another install or removal is running; try again when it ends."
+        )
+    if restart and filter_jobs.runs:
+        # stopping the worker would end the run (and its vsview)
+        raise install.InstallError(
+            "busy", "A chain is running; try again when it ends.", {"job": "run"}
+        )
+    if restart:
+        storage = filter_storage(ctx)
+        # Before the worker stops: its children are found through it.
+        processes = vapoursynth_processes(storage, worker.pid)
+
+        def stopped_work() -> T:
+            end_processes(processes)
+            return work()
+
+        # No await before change_dependencies takes the lock.
+        filter_jobs.kind = kind
+        warnings: list[str] = []
+        try:
+            result = await change_dependencies(
+                worker, asyncio.to_thread(stopped_work), warnings
+            )
+        finally:
+            filter_jobs.kind = None
+        if isinstance(result, dict):
+            result.setdefault("warnings", []).extend(warnings)
+        return result
+    async with worker.package_lock:
+        filter_jobs.kind = kind
+        filter_jobs.cancel.clear()
+        task = asyncio.ensure_future(asyncio.to_thread(work))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            # The lock stays held until the work has ended.
+            await asyncio.wait({task})
+            raise
+        finally:
+            filter_jobs.kind = None
+
+
+def loaded_plugins(storage: Path) -> set[str]:
+    """The identifiers of the plugins the worker's last scan saw that the filter
+    library did not install (a pip wheel's, VapourSynth's own)."""
+    try:
+        scan = json_parse((storage / "catalog.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set()
+    ours = str((storage / "filters").resolve()).lower()
+    return {
+        fn["identifier"]
+        for fn in scan.get("functions", [])
+        if fn.get("identifier")
+        and not str(fn.get("path") or "").lower().startswith(ours)
+    }
+
+
+def catalog_reply(storage: Path, refresh: bool) -> dict[str, Any]:
+    folder = storage / "filters" / "catalog"
+    if refresh or not (folder / vsrepo_catalog.CATALOG_FILE).is_file():
+        try:
+            vsrepo_catalog.fetch_catalog(folder)
+        except vsrepo_catalog.CatalogError as error:
+            raise install.InstallError(
+                "download_failed", str(error), {"url": vsrepo_catalog.CATALOG_URL}
+            ) from error
+    refused: list[str] = []
+    try:
+        packages = vsrepo_catalog.load_catalog(folder, refused)
+        api_data = vsrepo_catalog.load_api_data()
+    except (OSError, ValueError, vsrepo_catalog.CatalogError) as error:
+        raise install.InstallError("bad_record", str(error)) from error
+    for problem in refused:
+        logger.warning(problem)
+    try:
+        target = vsrepo_catalog.target_name()
+    except vsrepo_catalog.CatalogError as error:
+        raise install.InstallError("unsupported", str(error)) from error
+    level = vsrepo_catalog.cpu_level()
+    try:
+        fetched = json_parse(
+            (folder / vsrepo_catalog.FETCHED_FILE).read_text(encoding="utf-8")
+        )
+    except FileNotFoundError:
+        fetched = {}
+    records = install.read_installed(storage)["packages"]
+    loaded = loaded_plugins(storage)
+    entries = []
+    for identifier, package in packages.items():
+        record = records.get(identifier)
+        # the node the name table or the vsrepo category gives the package's
+        # namespace, else None (the stage suggests per function)
+        namespace = package.get("namespace") or package.get("modulename")
+        suggested = (
+            suggest(f"{namespace}.", package.get("category"), namespace)[0]
+            if isinstance(namespace, str) and namespace
+            else None
+        )
+        state = vsrepo_catalog.status(
+            package,
+            target,
+            level,
+            record=record,
+            root=storage / "filters",
+            loaded=loaded,
+            pip=installed_packages,
+            api_data=api_data,
+        )
+        picked = vsrepo_catalog.pick_release(package, target, level)
+        entries.append(
+            {
+                "identifier": identifier,
+                "name": package["name"],
+                "type": package["type"],
+                "category": package.get("category"),
+                "description": package.get("description"),
+                "website": package.get("website") or package.get("github"),
+                "device": package.get("device", []),
+                "status": state.status,
+                "source": state.source,
+                "reason": state.reason,
+                "unchecked": state.unchecked,
+                "pypiname": state.pypiname,
+                "installed_version": record["version"] if record else None,
+                "latest_version": picked[0]["version"] if picked else None,
+                "dependencies": [
+                    d for d in package.get("dependencies", []) if isinstance(d, str)
+                ],
+                "suggested_node": suggested if suggested in layout.FAMILIES else None,
+            }
+        )
+    return {
+        "fetched_at": fetched.get("fetched_at"),
+        "target": target,
+        "packages": entries,
+        # the catalog's entries left out (load_catalog), each with its reason
+        "refused": refused,
+    }
+
+
+@app.get("/vapoursynth/filters/catalog")
+@no_web_origin
+async def filter_catalog(request: Request):
+    """vsrepo's catalog (fetched first with refresh=1, or when there is none), each
+    package with its status here."""
+    ctx = AppContext.get(request.app)
+    try:
+        storage = filter_storage(ctx)
+        refresh = request.args.get("refresh") == "1"
+        return json(await asyncio.to_thread(catalog_reply, storage, refresh))
+    except install.InstallError as error:
+        return filter_error(error)
+
+
+def scan_problems(
+    storage: Path, records: dict[str, Any]
+) -> list[dict[str, str | None]]:
+    """The errors of the worker's last scan (catalog.json) that concern an installed
+    filter, each with the package that owns it: a plugin whose functions could not be
+    listed ("plugin <namespace>: ..."), a script that did not import ("filter script
+    <file>: ...") or one of its functions ("<module>.<name>: ...")."""
+    try:
+        scan = json_parse((storage / "catalog.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    owners: list[tuple[tuple[str, ...], str]] = []
+    for identifier, record in records.items():
+        prefixes = [
+            f"filter script {Path(entry['path']).name}:"
+            for entry in record["files"]
+            if entry["path"].startswith("scripts/")
+        ]
+        if record.get("namespace"):
+            prefixes += [f"plugin {record['namespace']}:", f"{record['namespace']}."]
+        owners.append((tuple(prefixes), identifier))
+    return [
+        {"code": "load_failed", "message": error, "package": identifier}
+        for error in scan.get("errors", [])
+        for prefixes, identifier in owners
+        if prefixes and error.startswith(prefixes)
+    ]
+
+
+def placements(
+    storage: Path, doc: dict[str, Any], records: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Where every function of the worker's last scan (catalog.json) is, with the
+    overlays and the layout applied as the worker applies them (catalog.load_catalog):
+    [{id, node_key, node_name, label, hidden, source ("layout" when layout.toml
+    places it, else "builtin"), package (the installed.json identifier that owns it,
+    or None)}]. Hidden methods are listed too, in the family they would have."""
+    path = storage / vs_catalog.CATALOG
+    if not path.is_file():
+        return []
+    overlays = vs_catalog.overlay_paths(storage)
+    tables = vs_catalog.read_overlays(vs_catalog.parse_overlays(overlays))
+    keys = layout.family_keys(doc)
+    owners = {
+        function_id: identifier
+        for identifier, record in records.items()
+        for function_id in record["functions"]
+    }
+    placed = doc.get("method", {})
+
+    def entry(method_id: str, family: str, label: str, hidden: bool) -> dict:
+        own = placed.get(method_id)
+        return {
+            "id": method_id,
+            "node_key": keys.get(family),
+            "node_name": family,
+            "label": label,
+            "hidden": hidden,
+            "source": (
+                "layout" if isinstance(own, dict) and "family" in own else "builtin"
+            ),
+            "package": owners.get(method_id),
+        }
+
+    listed = [
+        entry(method.id, method.family, method.label, False)
+        for method in vs_catalog.load_catalog(path, overlays).methods
+    ]
+    scan = json_parse(path.read_text(encoding="utf-8"))
+    listed += [
+        entry(
+            fn["id"],
+            vs_catalog.family_of(fn, tables[fn["id"]]),
+            str(tables[fn["id"]].get("label") or fn["id"]),
+            True,
+        )
+        for fn in scan.get("functions", [])
+        if (tables.get(fn.get("id")) or {}).get("hide")
+    ]
+    return listed
+
+
+def layout_reply(storage: Path) -> dict[str, Any]:
+    doc = layout.read_layout(storage)
+    records = install.read_installed(storage)["packages"]
+    methods = {
+        method_id: {k: table[k] for k in ("family", "label", "hide") if k in table}
+        for method_id, table in doc.get("method", {}).items()
+        if isinstance(table, dict)
+    }
+    return {
+        "revision": doc.get("revision", 0),
+        "nodes": [node._asdict() for node in layout.node_list(doc)],
+        # the names a new node may not take (compared as node_key does: case and
+        # punctuation around words aside)
+        "reserved": list(layout.RESERVED_NAMES),
+        "methods": methods,
+        "unplaced": sorted(
+            function_id
+            for record in records.values()
+            for function_id in record["functions"]
+            if "family" not in methods.get(function_id, {})
+        ),
+        "installed": records,
+        "placements": placements(storage, doc, records),
+        # A hand-edited file's problems (check_layout), shown and never overwritten,
+        # then the last scan's errors in installed filters.
+        "problems": [
+            {"code": problem.code, "message": str(problem), "package": None}
+            for problem in layout.check_layout(doc)
+        ]
+        + scan_problems(storage, records),
+    }
+
+
+@app.get("/vapoursynth/filters/layout")
+@no_web_origin
+async def filter_layout(request: Request):
+    """The nodes, where each method is, the installed packages' functions that are in
+    no node, and the installed packages."""
+    ctx = AppContext.get(request.app)
+    try:
+        return json(await asyncio.to_thread(layout_reply, filter_storage(ctx)))
+    except (install.InstallError, layout.LayoutError) as error:
+        return filter_error(error)
+
+
+def stage_work(ctx: AppContext, request: Request, update: bool) -> Callable[[], Any]:
+    storage = filter_storage(ctx)
+    identifiers = list(request_field(request, "identifiers", []))
+    files = [] if update else [Path(f) for f in request_field(request, "files", [])]
+    if not identifiers and not files:
+        raise install.InstallError("bad_record", "The request names no package.")
+    progress = filter_progress(ctx)
+    loaded = loaded_plugins(storage)
+    pip = set(installed_packages)
+
+    def work() -> Any:
+        if update:
+            return install.update(
+                storage,
+                identifiers,
+                progress=progress,
+                cancelled=filter_jobs.check_cancel,
+                loaded=loaded,
+                pip=pip,
+            )
+        return install.stage(
+            storage,
+            identifiers,
+            files,
+            progress=progress,
+            cancelled=filter_jobs.check_cancel,
+            loaded=loaded,
+            pip=pip,
+        )
+
+    return work
+
+
+@app.post("/vapoursynth/filters/stage")
+@no_web_origin
+async def filter_stage(request: Request):
+    """Downloads, checks and loads (in a child) catalog packages or the user's files
+    into a stage, with the worker running; nothing installed changes."""
+    ctx = AppContext.get(request.app)
+    try:
+        return json(
+            await filter_job(ctx, "stage", stage_work(ctx, request, update=False))
+        )
+    except install.InstallError as error:
+        return filter_error(error)
+    except FilterJobCancelled as error:
+        return cancelled_reply(error)
+
+
+@app.post("/vapoursynth/filters/update")
+@no_web_origin
+async def filter_update(request: Request):
+    """stage of installed packages' newest releases; their commit keeps the
+    placements."""
+    ctx = AppContext.get(request.app)
+    try:
+        return json(
+            await filter_job(ctx, "update", stage_work(ctx, request, update=True))
+        )
+    except install.InstallError as error:
+        return filter_error(error)
+    except FilterJobCancelled as error:
+        return cancelled_reply(error)
+
+
+@app.post("/vapoursynth/filters/discard")
+@no_web_origin
+async def filter_discard(request: Request):
+    ctx = AppContext.get(request.app)
+    try:
+        storage = filter_storage(ctx)
+        stage_id = str(request_field(request, "stage_id"))
+        await filter_job(ctx, "discard", lambda: install.discard(storage, stage_id))
+        return json({"status": "ok"})
+    except install.InstallError as error:
+        return filter_error(error)
+
+
+def changed_filters(result: dict[str, Any]) -> dict[str, Any]:
+    """After a commit or removal: the app's Python's distributions are read again (a
+    wheel went in or out)."""
+    scan_installed_packages()
+    return result
+
+
+@app.post("/vapoursynth/filters/commit")
+@no_web_origin
+async def filter_commit(request: Request):
+    """Installs a stage and places its functions, with the worker stopped; answers once
+    the worker is back, also after a failure. Body: {stage_id, base_revision,
+    new_nodes: [{name}], placements: {function id: {family, label, hide}}}. A commit
+    of an update keeps the layout entries (node, label, hide) of the functions its
+    placements do not mention, and drops those of functions the new release lacks."""
+    ctx = AppContext.get(request.app)
+    try:
+        storage = filter_storage(ctx)
+        stage_id = str(request_field(request, "stage_id"))
+        base_revision = int(request_field(request, "base_revision"))
+        new_nodes = list(request_field(request, "new_nodes", []))
+        placements = dict(request_field(request, "placements", {}))
+        progress = filter_progress(ctx)
+
+        def work() -> dict[str, Any]:
+            return changed_filters(
+                install.commit(
+                    storage,
+                    stage_id,
+                    base_revision,
+                    new_nodes,
+                    placements,
+                    python=vs_python(),
+                    progress=progress,
+                )
+            )
+
+        return json(await filter_job(ctx, "commit", work, restart=True))
+    except install.InstallError as error:
+        return filter_error(error)
+
+
+@app.post("/vapoursynth/filters/remove")
+@no_web_origin
+async def filter_remove(request: Request):
+    """Removes installed packages and their functions' placements, with the worker
+    stopped; answers once the worker is back. Body: {identifiers, base_revision (the
+    layout's revision, as the placements change), remove_unused_dependencies}."""
+    ctx = AppContext.get(request.app)
+    try:
+        storage = filter_storage(ctx)
+        identifiers = list(request_field(request, "identifiers"))
+        base_revision = int(request_field(request, "base_revision"))
+        unused = bool(request_field(request, "remove_unused_dependencies", False))
+        progress = filter_progress(ctx)
+
+        def work() -> dict[str, Any]:
+            return changed_filters(
+                install.remove(
+                    storage,
+                    identifiers,
+                    base_revision,
+                    python=vs_python(),
+                    progress=progress,
+                    remove_unused_dependencies=unused,
+                )
+            )
+
+        return json(await filter_job(ctx, "remove", work, restart=True))
+    except install.InstallError as error:
+        return filter_error(error)
+
+
+def posted_layout(storage: Path, request: Request) -> tuple[dict[str, Any], int]:
+    """The layout the request makes, checked against the file (stale_layout) and
+    itself before the worker stops (busy while an unfinished install is being
+    recovered). `nodes` lists every user node ({key, name}; a new
+    one has no key); `methods` sets the named keys of the methods it names (a null
+    value deletes a key), and the others stay as they are."""
+    install.refuse_while_recovering(storage)
+    base_revision = int(request_field(request, "base_revision"))
+    doc = layout.read_layout(storage)
+    if doc.get("revision", 0) != base_revision:
+        raise layout.LayoutError(
+            "stale_layout",
+            f"the layout is at revision {doc.get('revision', 0)}, not"
+            f" {base_revision}; reload it",
+        )
+    posted = list(request_field(request, "nodes"))
+    nodes = {n["key"]: {"name": n["name"]} for n in posted if n.get("key")}
+    for node in posted:
+        if not node.get("key"):
+            nodes[layout.node_key(node["name"], {"node": nodes})] = {
+                "name": node["name"]
+            }
+    # a node whose key exists under another name is renamed: the methods in it follow
+    # (the file names families by name)
+    before = {
+        key: table.get("name")
+        for key, table in doc.get("node", {}).items()
+        if isinstance(table, dict)
+    }
+    renamed = {
+        before[key]: table["name"]
+        for key, table in nodes.items()
+        if key in before and before[key] != table["name"]
+    }
+    methods = {
+        method_id: (
+            {**table, "family": renamed[table["family"]]}
+            if isinstance(table, dict)
+            and isinstance(table.get("family"), str)
+            and table["family"] in renamed
+            else table
+        )
+        for method_id, table in doc.get("method", {}).items()
+    }
+    for method_id, table in dict(request_field(request, "methods")).items():
+        entry = {**methods.get(method_id, {}), **table}
+        entry = {k: v for k, v in entry.items() if v is not None}
+        if entry:
+            methods[method_id] = entry
+        else:
+            methods.pop(method_id, None)
+    new = {**doc, "node": nodes, "method": methods}
+    problems = layout.check_layout(new)
+    if problems:
+        raise problems[0]
+    return new, base_revision
+
+
+@app.post("/vapoursynth/filters/layout")
+@no_web_origin
+async def filter_set_layout(request: Request):
+    """Rewrites layout.toml (the user's nodes and where each method is) with the
+    worker stopped; answers once the worker is back."""
+    ctx = AppContext.get(request.app)
+    try:
+        storage = filter_storage(ctx)
+        doc, base_revision = posted_layout(storage, request)
+        return json(
+            await filter_job(
+                ctx,
+                "layout",
+                lambda: {
+                    "status": "ok",
+                    "revision": layout.write_layout(storage, doc, base_revision),
+                    "warnings": [],
+                },
+                restart=True,
+            )
+        )
+    except (install.InstallError, layout.LayoutError) as error:
+        return filter_error(error)
+
+
+@app.post("/vapoursynth/filters/cancel")
+@no_web_origin
+async def filter_cancel(_request: Request):
+    """Cancels the running stage or update and answers once it has ended (its stage is
+    deleted; an unfinished download stays and the next stage resumes it). A commit,
+    removal or layout change cannot be cancelled: it changes the installed files."""
+    kind = filter_jobs.kind
+    if kind in ("stage", "update"):
+        filter_jobs.cancel.set()
+        while filter_jobs.kind is not None:
+            await asyncio.sleep(0.05)
+        return json({"status": "ok", "cancelled": kind})
+    if kind is not None:
+        return filter_error(
+            install.InstallError(
+                "busy",
+                f"The running {kind} cannot be cancelled: it changes the installed"
+                " files. It ends on its own.",
+                {"job": kind},
+            )
+        )
+    return json({"status": "ok", "cancelled": None})
 
 
 @app.get("/sse")
@@ -724,6 +1488,10 @@ def main(worker: tuple[int, subprocess.Popen[str]] | None = None):
     ctx = AppContext.get(app)
     if worker is not None:
         ctx.get_worker_unmanaged().adopt(*worker)
+    elif ctx.config.storage_dir is not None:
+        # run.py cleans them before it starts the worker; this host starts its own
+        # worker later (after_server_start).
+        leftovers.remove_filter_leftovers(Path(ctx.config.storage_dir), sys.executable)
     app.run(port=ctx.config.port, single_process=True)
 
 

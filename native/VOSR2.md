@@ -28,7 +28,6 @@ downloaded again. On a GPU, the PyTorch backend's first load keeps a BF16 copy o
 | Color Correction | Wavelet (default), AdaIN, None | Wavelet: the input's coarse colours (Gaussian, sigma 5); AdaIN: channel mean and spread |
 | GPU Memory, Backend | Default, Low (under 7 GB); PyTorch, TensorRT, TensorRT FP8, MIGraphX, MIGraphX FP8 | MIGraphX runs Low on PyTorch |
 | Temporal Method, Strength | Three Frames, Persistent Detail; 0 to 100 %, default 65 | Only when Load Video feeds the image; 0 %: each frame alone |
-| Texture Fix | On (default), off | The final grain pass below; off keeps the model's own output in flat areas |
 
 The model works in overlapping 512-pixel windows, each also predicted with a 64-pixel strip of its surroundings; the
 input's detail decides the mix, so blurred areas stay soft (scene focus). Neighbouring windows invent different
@@ -36,10 +35,8 @@ amounts of detail, so their seams can show: windows are placed so that the seams
 of the picture (as many windows as a regular grid), and a face that a seam would still split gets a window of its own
 that alone gives the face's middle (up to 400 px across) and fades into its neighbours over 48 px (about 50 ms each
 at 4K output, at most a fifth of the windows). In a video the layout is planned at a shot's first
-frame and kept until a cut, so seams stay put. A final pass (Texture Fix) gives flat grainy areas one fine
-grain across windows, as strong as the input's and in its colours. In a video, areas whose fine texture changed since
-the previous frame get new grain, and still areas keep one grain, so still backgrounds do not shimmer. For alpha: Split
-Transparency, Resize (Lanczos) the alpha, Merge Transparency.
+frame and kept until a cut, so seams stay put. For alpha: Split Transparency, Resize (Lanczos) the alpha, Merge
+Transparency.
 
 ## Video
 
@@ -88,18 +85,27 @@ is deleted, unless Force CUDA Cache Wipe or a Memory Budget Limit is set (PyTorc
 
 ## Measured speed
 
-RTX 5090, Ryzen 9 9950X3D, GPU Memory Default, Texture Fix on (2026-11-08). Seconds for an image already loaded and the
-first image after launch; a 30-frame 2560×1440 clip through Load Video, seconds per frame after the first. GPU memory
-is the peak above the desktop's own use.
+RTX 5090, Ryzen 9 9950X3D, GPU Memory Default (2026-11-29; the timing process on 8 fixed CPU cores). Seconds for an
+image already loaded (the median of runs 2 to 7 of one size, before TensorRT's second window lane starts) and the
+first image after launch; a 30-frame clip through Load Video at 4× (2560×1440 out), seconds per frame after the
+first. GPU memory is the peak above the desktop's own use, in GiB. Texture Fix no longer exists; the earlier table
+(2026-11-08, in brackets) was measured with it on, three weeks earlier on different code, so a difference between
+the two is not a measured effect of its removal alone.
 
 | Case | PyTorch | TensorRT | TensorRT FP8 |
 | --- | ---: | ---: | ---: |
-| 640×360 at 4× | 2.35 s (first 4.3 s) | 1.19 s (first 4.4 s) | 0.90 s (first 2.8 s) |
-| 1920×1080 at 2× | 5.5 s | 2.6 s | 2.0 s |
-| Video, Three Frames | 2.41 s | 1.13 s | 0.86 s |
-| Video, Persistent Detail | 2.41 s | 1.13 s | 0.98 s |
-| 640×360 at 4×, GPU Memory Low | 9.9 s | 1.7 s | 1.1 s |
-| GPU memory, 640×360 at 4× | +12.6 GB | +10.2 GB | +8.8 GB |
+| 640×360 at 4× | 2.34 s, first 5.5 s (2.35 s, first 4.3 s) | 1.12 s, first 4.9 s (1.19 s, first 4.4 s) | 0.82 s, first 2.8 s (0.90 s, first 2.8 s) |
+| 1920×1080 at 2× | 5.26 s (5.5 s) | 2.52 s (2.6 s) | 1.84 s (2.0 s) |
+| Video, Three Frames | 2.29 s (2.41 s) | 1.05 s (1.13 s) | 0.78 s (0.86 s) |
+| Video, Persistent Detail | 2.29 s (2.41 s) | 1.05 s (1.13 s) | 0.93 s (0.98 s) |
+| 640×360 at 4×, GPU Memory Low | 9.9 s, measured 2026-11-08 with Texture Fix, not re-measured | 2.20 s (1.7 s) | 1.29 s (1.1 s) |
+| GPU memory, 640×360 at 4× | +11.8 GiB (+12.6) | +9.4 GiB (+10.2) | +8.0 GiB (+8.8) |
+
+Low depends on how much of the card other programs use: it caps VOSR at 7 GB less that use less 0.8 GB, and TensorRT
+keeps resident only the weights that fit in that cap after a 1.25 GiB reserve for the tiles, streaming the rest on
+every image. The Low row was measured with 3.6 GiB of the card used by other programs; the released code (v0.3.13),
+run the same day alternately with this one, gave the same results (TensorRT 2.28 s, FP8 1.36 s, identical outputs).
+PyTorch stopped with its "exhausted its low GPU allocation budget" message instead of finishing.
 
 With the same image size again and again (a video, a folder of equal images), TensorRT runs two windows side by side
 from the eighth image, about 7 % faster. The first TensorRT use builds the engines (about 3 minutes); FP8's first use
@@ -108,8 +114,7 @@ also downloads its graphs (3.45 GB).
 ## Limits
 
 - Generative: detail is invented, not recovered; text, faces and stair-stepped outlines can change. Scene focus can
-  take low-contrast detail for blur; the grain pass turns photographic noise into fine grain of the same strength. CPU
-  RAM grows with the output size.
+  take low-contrast detail for blur. CPU RAM grows with the output size.
 - Stabilization is post-processing, not a video model: it reduces flicker without removing it; fast motion,
   reflections, transparency and changing light defeat the optical flow.
 - TensorRT restores up to 3840 × 2176 pixels in one piece, larger outputs in tiles with their own scene context.

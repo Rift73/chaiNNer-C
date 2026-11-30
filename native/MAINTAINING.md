@@ -3,7 +3,9 @@
 Checklists for the changes that touch the exactness contract, the build or the package. Why each rule exists:
 `DESIGN-DECISIONS.md`. Commands in full: `README.md`. Run everything in PowerShell from the repository root;
 `$py` is `.\native\.venv\Scripts\python.exe`, always run with `-B` (README Test sets the environment). What Linux
-adds to these procedures is in section 11.
+adds to these procedures is in section 11. Windows has two interfaces to know apart: the release zip
+carries the native program in `native/app`, while `package_port.py`, `independent_ui.py` and the `verify_*.cjs` scripts
+build and check the Electron local package only (section 8, item 8).
 
 ## 1. Upgrade a Python dependency or the whole stack
 
@@ -87,16 +89,19 @@ adds to these procedures is in section 11.
 
 ## 5. Any UI change
 
-1. Change BOTH paths: `src/` (the source UI) and a reviewed patch for the package: `native/tools/independent_ui.py` or
-   a patch JSON beside it (`input-drop.json`, `tensorrt-types.json`, `tensorrt-clear.json`), each pinned to the
-   baseline bundles' SHA-256, with every anchor occurring exactly once. `independent_ui.py` loads each JSON (a new one
-   is added there, as `TENSORRT_PATCHES` are).
-2. Tests: `native/tests/test_independent_ui.py`, then build the package (`package_port.py --refresh`).
-3. Check the patched bundles: `node native\tools\verify_independent_ui.cjs --package <dir> --installed-app <dir>`, and
-   `verify_input_drop.cjs`, `verify_edge_drop.cjs`, `verify_directory_drop.cjs` the same way.
-4. `src/`: `npm run lint:js`, `npm run type-check:js`, `npm run test:js`.
-5. A version bump changes `src/common/version.ts`, `PRODUCT_VERSION` in `independent_ui.py` and in
-   `verify_independent_ui.cjs`.
+1. Windows: the interface is the native program in `native/app` (`native/app/README.md`). Linux: the Electron interface
+   in `src/`. A change to behaviour both show (a node's inputs, a setting, a menu entry) is made in both.
+2. Native program: build with `& '.\native\app\BuildApp.ps1' -Configuration Release`, then run the window-less tests
+   (`cmake --build native\build-app --target chainner_app_tests`; modes in `native/app/README.md`). A change to the
+   updater's installer scripts follows section 12, item 3.
+3. `src/`: `npm run lint:js`, `npm run type-check:js`, `npm run test:js`.
+4. The Electron local package (`package_port.py`) patches upstream's Windows bundles with `native/tools/independent_ui.py`
+   or a patch JSON beside it (`input-drop.json`, `tensorrt-types.json`, `tensorrt-clear.json`), each pinned to the
+   baseline bundles' SHA-256, with every anchor occurring exactly once. After a change there:
+   `native/tests/test_independent_ui.py`, build the package (`package_port.py --refresh`), then
+   `node native\tools\verify_independent_ui.cjs --package <dir> --installed-app <dir>` and `verify_input_drop.cjs`,
+   `verify_edge_drop.cjs`, `verify_directory_drop.cjs` the same way.
+5. A version bump: section 12, item 1.
 
 ## 6. Move to a new upstream version or nightly
 
@@ -133,28 +138,91 @@ packaging (section 4, item 6; README Build). VOSR's modules, engine caches, host
 
 ## 8. Package and release
 
-1. Build the native layer, with the TensorRT and CUDA roots so that `vosr2_qkv.dll` and `drft_trt_plugins.dll`
-   ship;
-   package: `package_port.py --validate-only`, then build or `--refresh`, then a repeat run that must report
-   `verified_no_op` (README Package).
-2. Bundle checks (section 5, step 3), `make_oracle.py`, the gates of section 10.
-3. Release zip from source: `npm ci`, the native build (Forge copies `backend/src` with the binaries), then
-   `npm run make`, both under Node 24 LTS (`.nvmrc`, `engines.node`); `forge.config.js` adds the `portable` marker to the zip and deletes `.pyc` files first. Its top
-   maps cross-zip's `fs.rmdir(..., { recursive })`, which Node 25 removed, to `fs.rm`: keep it while maker-zip uses
-   cross-zip.
-4. The `native/README.md` hash table must match the shipped binaries.
-5. VOSR's TensorRT plugin `backend/src/nodes/impl/pytorch/vosr2_qkv.dll` must be built (README Build): without it
-   `package_port.py` (all runs, `--validate-only` too) and `npm run make` on Windows (Forge's `prePackage`) refuse to
-   package, since such a package has no VOSR TensorRT backends. Only for a package meant to lack them, set
-   `CHAINNER_C_PACKAGE_WITHOUT_VOSR_PLUGIN=1` (exactly `1`) for that run. Legacy DRFT's plugin library
-   `drft_trt_plugins.dll` builds from the same roots in the same configure (a failure of its target fails the
-   build), so this check covers it; a package without it has no DRFT TensorRT route.
-6. A Windows release with the AMD GPU parts builds with `Build.ps1 -RocmRoot <ROCm 10.0 SDK> -MigraphxRoot <MIGraphX
+The Windows zip is made from a clean commit by `native/tools/build_release.py`. It holds `chaiNNer.exe`,
+`chaiNNer-cli.cmd`, `LICENSE`, the empty `portable` marker, `release-files.txt` and
+`resources\{app, editor, fonts, graphics, locales, notices, src}`; no Python (the program downloads it at first start and
+repairs it). `resources\app` (one note) and the name `chaiNNer.exe` exist only so that the updater of installed Electron
+releases accepts the zip. Steps, in order:
+
+1. Build the native layer with the TensorRT and CUDA roots, so that `vosr2_qkv.dll` and `drft_trt_plugins.dll` ship
+   (section 4, item 6; README Build), and with `CHAINNER_C_VAPOURSYNTH_INCLUDE`, so that the TensorRT runner's
+   `chainner_trt_vs.dll` ships too (without it the build and the checks pass and the zip lacks it):
+   `& '.\native\Build.ps1' -Configuration Release -Define CHAINNER_C_TENSORRT_ROOT=<SDK>,CHAINNER_C_CUDA_ROOT=<toolkit>,CHAINNER_C_VAPOURSYNTH_INCLUDE=<dir>`
+   (and `CHAINNER_C_PYTHON_ROOT=<runtime>` on a checkout without `native\runtime`). The `native/README.md` hash table must match the shipped binaries, except
+   `drft_trt_plugins.dll`, whose bytes depend on the checkout's path (README Build).
+2. Commit everything: the driver refuses a tracked change or an untracked path under `backend/src` or `src`, and
+   refuses to overwrite a zip or manifest of the same name.
+3. Build the program at that commit: `& '.\native\app\BuildApp.ps1' -Configuration Release` writes
+   `native\build-app\chaiNNer.exe` with the build stamp `chaiNNer-C build stamp: tree=<tree> date=<date> dirty=<flag>`
+   (`native/app/cmake/build_stamp.cmake`), which the updater compares with a release's. The driver and the checker
+   refuse a program whose stamp is dirty or names another tree or date than the commit's; for a zip cut for a publish
+   commit (section 9), build with `CHAINNER_BUILD_TREE` and `CHAINNER_BUILD_DATE` set to its tree and date and pass
+   the same values as `--build-tree` and `--build-date`.
+4. Run the release driver:
+   `& $py -B native\tools\build_release.py --gui-exe native\build-app\chaiNNer.exe --software-renderer-dir <folder>
+   --node-modules <node_modules> [--node <node>] [--python <runtime>] [--output-dir <folder>]`.
+   - `--software-renderer-dir` holds `vk_swiftshader.dll`, `vk_swiftshader_icd.json` and `LICENSES.chromium.html`; each
+     is accepted only with its recorded SHA-256 (`SOFTWARE_RENDERER_SHA256` in `check_release_zip.py`).
+   - The node catalog is built from the commit by `build_editor_catalog.py` (section 12, item 4), which needs
+     `--node-modules`, a Node of the `.nvmrc` major and `--python`: a runtime with every optional package installed
+     (the default, the lock runtime, lacks `tensorrt` and VapourSynth, so the catalog build refuses it). `--catalog <file>` ships a
+     prepared catalog instead, only one built at the commit: the builder records the program's build stamp values
+     (the tree, the date, `CHAINNER_BUILD_TREE` and `CHAINNER_BUILD_DATE` for a publish commit) in
+     `editorCatalog.buildStamp`, and the driver and the checker refuse a catalog of another tree, of a checkout with
+     changes, or with other nodes than the commit's `release-node-ids.txt`.
+5. The driver stages the layout, writes a reproducible zip (one date and one set of attributes for every entry) and
+   runs `check_release_zip.py` on it; a failing zip is removed. The same check runs alone:
+   `& $py -B native\tools\check_release_zip.py <zip> [--repo-root <checkout>] [--commit <commit>] [--install-dir <install>] [--build-tree <tree> --build-date <date>]`;
+   exit 0 only if every line is ok. Its three parts:
+   - The release's own rules: the flat root, the portable marker, `resources\app`, the launcher equal to the tracked one,
+     `release-files.txt` written as `forge.config.js` writes it, no install-data name, no Python, no test file, no
+     build-machine path in any file, every `backend/src` file equal to the commit's blob, the native binaries of the
+     build (including the TensorRT plugins, unless `CHAINNER_C_PACKAGE_WITHOUT_VOSR_PLUGIN=1`, which only a zip meant
+     to lack them sets), the recorded software renderer files, the program's build stamp.
+   - The rules of the native updater, which installs every later release (`native/app/src/update/zip_reader.cpp`,
+     `install_files.cpp`): entry kinds, compression methods, encryption, names (`is_plain_relative_name`, UTF-8), and
+     the release root holding `resources` and `chaiNNer.exe`.
+   - The walk of the updater that installed 0.3.13 copies run (`src/main/updater.ts`): unpack, find the root, read the
+     file list, plan the swap against `native/tools/release-files-v0.3.13.txt`, and the installer's check. It ends with
+     "an installed v0.3.13 would accept this zip" or names the rule that refuses it.
+6. The zip `out\release\chaiNNer-C-v<version>-win-x64.zip` and its manifest `chaiNNer-C-v<version>-win-x64.manifest.json`
+   land in `out\release` (`--output-dir` changes it). The manifest (commit, tree, commit date, the zip's SHA-256 and
+   size, the catalog's counts, every file's hash) is written beside the zip, never into it. `<version>` is
+   `CHAINNER_APP_VERSION`.
+7. Linux zip: `native/tools/build_linux_release.sh` (section 11, item 6), or Forge's `npm run make-linux-zip` under Node
+   24 LTS (`.nvmrc`, `engines.node`) after `npm ci` and the Linux native build. `forge.config.js` adds the `portable`
+   marker to the zip and deletes `.pyc` files first. Its top maps cross-zip's `fs.rmdir(..., { recursive })`, which
+   Node 25 removed, to `fs.rm`: keep it while maker-zip uses cross-zip.
+8. `package_port.py`, `independent_ui.py` and the `verify_*.cjs` scripts concern the Electron local package only
+   (upstream's Windows nightly with chaiNNer-C's binaries and patches, used by the oracle gates of section 10 and local
+   try-outs; the release zip does not use them): `package_port.py --validate-only`, then build or `--refresh`, then a
+   repeat run that must report `verified_no_op` (README Package). Without `vosr2_qkv.dll` it refuses to package (all
+   runs), as does Forge on Windows (`prePackage`); `CHAINNER_C_PACKAGE_WITHOUT_VOSR_PLUGIN=1` overrides it for a package
+   meant to lack the plugin. `drft_trt_plugins.dll` builds from the same roots in the same configure (a failure of its
+   target fails the build), so this check covers it.
+9. A Windows release with the AMD GPU parts builds with `Build.ps1 -RocmRoot <ROCm 10.0 SDK> -MigraphxRoot <MIGraphX
    2.17 install>` as well (`BUILDING.md`, AMD GPUs; the MIGraphX whose DLLs the published Windows `onnxruntime-migraphx`
    wheel bundles): `nodes\impl\migraphx\_chainner_migraphx.pyd`, `drft_migx_ops.dll`, `dual_migx_ops.dll` and
    `vosr2_migx_ops.dll` ship
    when built and are never required (`package_files.py`), and the other binaries keep the SHA-256 of a build without
    the roots at the same path (`drft_trt_plugins.dll` depends on the checkout's path).
+10. A release run from a git worktree: the worktree has neither `native\.venv` nor `native\runtime` (both are
+    untracked). Run the tools with the `.venv` interpreter of the checkout that has one
+    (`<checkout>\native\.venv\Scripts\python.exe -B <worktree>\native\tools\build_release.py ...`): every script
+    finds the repository from its own path (`PROJECT` in `build_release.py` and `check_release_zip.py`), so the
+    worktree's files are packed, and the interpreter needs `packaging` (`package_files.py`). Give the runtimes
+    explicitly, since both defaults point into the worktree's missing `native\runtime`: `--python <runtime>` for the
+    catalog build (`build_editor_catalog.py`, default `native/runtime/cpython-<lock interpreter>`) and
+    `CHAINNER_C_PYTHON_ROOT=<runtime>` for `Build.ps1` (`native/CMakeLists.txt`).
+11. Parallel links: neither `Build.ps1` nor `BuildApp.ps1` limits them, so Ninja runs as many jobs as the PC has
+    threads, links included, and every native-layer link is a ThinLTO link (`-flto=thin`, `native/CMakeLists.txt`)
+    that runs threads of its own. Building several configurations at once (two build folders, or the native layer
+    beside the program) therefore multiplies the memory the links take at the same time.
+12. `--install-dir <install>` of `check_release_zip.py` adds the top-level names of a real install (read only) to the
+    install the updater's walk simulates (the 0.3.13 file list and the known leftovers). The driver does not pass it.
+    Run the checker with it before a zip goes to an install that holds entries of its own beside chaiNNer-C's (an
+    install that has been updated many times, or any install a user reports): the walk then refuses a release that
+    would add an entry of a name the install already has outside chaiNNer-C's list, as the installed updater would.
 
 ## 9. Publish
 
@@ -162,8 +230,11 @@ packaging (section 4, item 6; README Build). VOSR's modules, engine caches, host
    `out/` stay local (`git status --ignored`); grep the tree for personal paths and names before publishing.
 2. One commit on the previous release's commit (the first release's parent was upstream `d56e507f`), for example
    `git commit-tree "HEAD^{tree}" -p <previous release> -m "<message>"`, and a branch and tag at the printed hash.
-3. `git diff --check`, LF only (`.gitattributes`), hosted CI green (`.github/workflows/lint-backend.yml`).
-4. Optionally attach the release zip (section 8, step 3).
+3. `git diff --check`, LF only (`.gitattributes`), hosted CI green (`.github/workflows/lint-backend.yml`). Two data
+   files are the exception and keep their CRLF: `backend/src/nodes/impl/vapoursynth/names/eva_names.json` and
+   `vsrepo_api.json` beside it are stored byte for byte as they were made, because their bytes are pinned by hash
+   (`EVA_NAMES_SHA256` in `backend/tests/test_vapoursynth_filters_suggest.py`); `backend/src/** -text` leaves them so.
+4. Optionally attach the release zip (section 8, step 6).
 
 ## 10. Local acceptance gates
 
@@ -183,8 +254,8 @@ packaging (section 4, item 6; README Build). VOSR's modules, engine caches, host
 
 Linux adds these steps to the procedures above. Run them in bash from the repository root; the Linux binaries are `.so`
 files with the Windows names (`BUILDING.md`, Linux). `package_port.py` and `independent_ui.py` build the local Windows
-package from upstream's Windows nightly (sections 5, 6 and 8) and have no Linux counterpart: the Linux zip is Forge's
-(`npm run make-linux-zip`).
+package from upstream's Windows nightly (sections 6 and 8, item 8) and have no Linux counterpart. Linux keeps the
+Electron interface in `src/` (section 5, items 1 and 3), and its zip is Forge's (`npm run make-linux-zip`).
 
 1. **Both platforms.** A file that both compile keeps its Windows statements as they are, and its Linux code goes in
    the `#else` branch (`if(NOT WIN32)` in CMake). Build on Windows as well as on Linux for such a change, and run the
@@ -242,7 +313,7 @@ package from upstream's Windows nightly (sections 5, 6 and 8) and have no Linux 
    Rocky 8.10 leaves the main mirror, set the `ROCKY_MIRROR` default to `https://dl.rockylinux.org/vault/rocky/8.10`.
    texconv's sources are the one download outside the image: the configure fetches them into the build directory,
    pinned the same way in `native/texconv/CMakeLists.txt` (item 8).
-6. **Release (section 8).** `native/tools/build_linux_release.sh --ref <commit>` builds that commit in the image,
+6. **Release (section 8, item 7).** `native/tools/build_linux_release.sh --ref <commit>` builds that commit in the image,
    checks `backend/src` and the packaged app with `check_glibc.py`, makes the zip and prints the SHA-256 of the zip and
    of every module (`native/README.md`'s hash table lists the Windows binaries). A release with the AMD GPU parts adds
    `--rocm <ROCm 10.0 SDK root> --migraphx <MIGraphX 2.17 prefix>` (`BUILDING.md`, Linux); the modules the build had
@@ -267,3 +338,27 @@ package from upstream's Windows nightly (sections 5, 6 and 8) and have no Linux 
    the test on both systems, and lists the cases WIC decides that the rebuild misses in `linux_differences.json`
    (groups `texconv-wic-*`). A new texconv option in `native/src/image_io.cpp` needs its counterpart in `texconv.cpp`,
    which refuses options it does not know.
+
+## 12. Small recurring changes
+
+1. **Version.** Two constants, set together: `CHAINNER_APP_VERSION` in `native/app/src/core/app_version.hpp` (the
+   Windows program: header, About, update check, and the zip's name) and `chainnerCVersion` in `src/common/version.ts`
+   (the Linux interface's label). `app.getVersion()` stays upstream's. The local Electron package has its own label,
+   `PRODUCT_VERSION` in `independent_ui.py` and `verify_independent_ui.cjs`.
+2. **Node ids.** `native/tools/release-node-ids.txt` lists, sorted, the node ids a release catalog must contain. The
+   commit that adds or removes a node changes the list in the same commit: `build_editor_catalog.py` writes no catalog
+   when its ids differ from the list.
+3. **Installer scripts.** The in-app update reuses the PowerShell scripts of `src/main/updater.ts` unchanged. After a
+   change there, regenerate the embedded copy:
+   `& $py -B native\app\tools\embed_installer_scripts.py src\main\updater.ts` (writes
+   `native/app/src/update/installer_scripts.inc`). `chainner_app_tests.exe update` fails while the copy and `updater.ts`
+   differ.
+4. **Catalog runtime.** `build_editor_catalog.py --output <file> --node-modules <node_modules>` builds
+   `resources/editor/node-catalog.json` in-process, without a server. It needs the Node of the `.nvmrc` major, an
+   installed `node_modules` (`npm ci`, read only) and a Python runtime (`--python`) with EVERY optional package
+   installed, including `tensorrt` in the version `chaiNNer_tensorrt` declares and VapourSynth with its plugins. It
+   writes nothing when a node module fails to load, when the VapourSynth scan fails or when the ids differ from item 2's
+   list.
+5. **Python archive.** The program reads the Python version and SHA-256 of its first-start download from
+   `native/python-stack.lock.txt` at build time: a CPython upgrade (section 2) changes the lock, and the program is
+   rebuilt.

@@ -61,25 +61,22 @@ from sanic.log import logger
 
 from ..owned_job import worker_child
 from .catalog_types import VARIADIC, Method, Param, qualified
-from .runner import (
-    _API3_NOTICE,
-    STDERR_TAIL_LINES,
-    VSScriptError,
-    vs_env,
-    vs_python,
-    vspipe,
-)
+from .filters.layout import FAMILIES, LAYOUT, node_list
+from .filters.probe import SCAN_PY, stderr_tail
 from .scan import SCHEMA, STEP, project_name, user_module_names
 from .script import BRIDGE_IMPORT
 from .user_modules import MODULES_FILE
+from .vs_paths import VSPathsError, storage_dir, vs_env, vs_python, vspipe
 
-SCAN_PY = Path(__file__).with_name("scan.py")
 SCAN_TIMEOUT = 120
 SHIPPED_OVERLAYS = Path(__file__).with_name("overlays")
 FRAME_METHODS = Path(__file__).with_name("frame_methods.json")
 CATALOG = "catalog.json"
 USER_DIR = "user"
 OVERLAY_DIR = "overlays"
+# The installed filters (vs_paths.filters_dir() of the storage folder).
+FILTER_PLUGINS = Path("filters", "plugins")
+FILTER_SCRIPTS = Path("filters", "scripts")
 
 # Input ids below this are the family nodes' fixed inputs (0 main clip, 1 Method,
 # 2 Simple/Advanced, 3 Use as filter).
@@ -161,51 +158,73 @@ CHAINNER_FUNCTIONS = (
 _ID_MASK = 0x7FFFFFFF
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-# The family nodes, in menu order.
-FAMILIES: tuple[str, ...] = (
-    "Load Clip",
-    "Clip Properties",
-    "Convert Format",
-    "Resize",
-    "Cut and Splice",
-    "Planes",
-    "Deinterlace",
-    "Denoise",
-    "Sharpen and Blur",
-    "Anti-alias",
-    "Dehalo",
-    "Deband and Grain",
-    "Masks",
-    "Colour",
-    "Expression",
-    "User Functions",
-    "Any Function",
-)
-
 # The family of a function of a module that spans many families (vstools, std, ...);
 # the ones not listed go to Any Function. A leftover moves here only when its family
 # node has no friendlier form of it (the plugins vs-jetpack wraps stay in Any Function).
 FUNCTION_FAMILIES: dict[str, str] = {
     **dict.fromkeys(
         [
-            "vstools.change_fps",
             "vstools.initialize_clip",
             "vstools.finalize_clip",
             "vstools.Sar.apply",
             "vstools.merge_clip_props",
-            "vstools.sc_detect",
             "std.SetFrameProps",
             "std.SetFrameProp",
             "std.RemoveFrameProps",
             "std.CopyFrameProps",
-            "std.AssumeFPS",
             "std.SetFieldBased",
-            "std.PlaneStats",
             "std.ClipToProp",
             "std.PropToClip",
         ],
         "Clip Properties",
     ),
+    # A function the name table (filters/suggest.py) puts in one of the six newer
+    # nodes (Crop and Borders ... Text and Subtitles) is in that node, here, in
+    # MODULE_FAMILIES or in a shipped overlay's family (test_vapoursynth_families).
+    **dict.fromkeys(
+        [
+            "std.AssumeFPS",
+            "vstools.change_fps",
+            *(
+                f"mvu.{name}"
+                for name in (
+                    "Analyse",
+                    "AnalyseMany",
+                    "Compensate",
+                    "DepanAnalyse",
+                    "DepanCompensate",
+                    "DepanEstimate",
+                    "DepanStabilise",
+                    "Flow",
+                    "FlowBlur",
+                    "FlowFPS",
+                    "FlowInter",
+                    "OcclusionMask",
+                    "Recalculate",
+                    "SADMask",
+                    "Super",
+                    "VectorLengthMask",
+                )
+            ),
+        ],
+        "Motion and Frame Rate",
+    ),
+    **dict.fromkeys(
+        [
+            "std.PlaneStats",
+            "vszip.PlaneAverage",
+            "vszip.PlaneMinMax",
+            "vszip.SSIMULACRA2",
+            "vszip.XPSNR",
+            "vszip.ColorMap",
+            "vstools.sc_detect",
+            "vsdeinterlace.get_field_difference",
+            "mvu.SCDetection",
+            "fmtc.histluma",
+        ],
+        "Measure",
+    ),
+    **dict.fromkeys(["vsdenoise.deblock_qed", "vsdenoise.mpeg2stinx"], "Deblock"),
     **dict.fromkeys(
         ["vstools.depth", "vstools.limiter", "vstools.match_clip", "std.Limiter"],
         "Convert Format",
@@ -227,7 +246,7 @@ FUNCTION_FAMILIES: dict[str, str] = {
             "std.Turn180",
             "std.Turn270",
         ],
-        "Resize",
+        "Crop and Borders",
     ),
     **dict.fromkeys(
         ["std.DoubleWeave", "std.SeparateFields", "bwdif.Bwdif"], "Deinterlace"
@@ -323,6 +342,9 @@ HIDDEN_FUNCTIONS = frozenset(
     }
 )
 
+# The families whose methods move pixels (Method.moves_pixels), as shipped.
+GEOMETRY_FAMILIES = frozenset({"Resize", "Crop and Borders"})
+
 # The family of everything else from a vs-jetpack module or a plugin namespace.
 MODULE_FAMILIES: dict[str, str] = {
     **dict.fromkeys(
@@ -333,7 +355,7 @@ MODULE_FAMILIES: dict[str, str] = {
     "vsscale": "Resize",
     "vsdeinterlace": "Deinterlace",
     "vsdenoise": "Denoise",
-    **dict.fromkeys(["bifrost", "dotkill", "dedot"], "Denoise"),
+    **dict.fromkeys(["bifrost", "dotkill", "dedot"], "Analog and Composite"),
     "vsrgtools": "Sharpen and Blur",
     "cas": "Sharpen and Blur",
     "vsaa": "Anti-alias",
@@ -342,14 +364,8 @@ MODULE_FAMILIES: dict[str, str] = {
     "vsmasktools": "Masks",
     "vsexprtools": "Expression",
     "akarin": "Expression",
+    **dict.fromkeys(["sub", "text"], "Text and Subtitles"),
 }
-
-
-def storage_dir() -> Path | None:
-    """The VapourSynth storage folder (`<storage>\\vapoursynth`, which the server names
-    in CHAINNER_VS_DIR), or None outside the server."""
-    value = os.environ.get("CHAINNER_VS_DIR")
-    return Path(value) if value else None
 
 
 def _version(distribution: str) -> str | None:
@@ -363,10 +379,9 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()[:16]
 
 
-def _plugins_digest() -> str:
-    """The plugin folder's listing (paths, sizes, times): an installed, updated or
-    removed plugin changes it."""
-    folder = vspipe().parent / "plugins"
+def _plugins_digest(folder: Path) -> str:
+    """A plugin folder's listing (paths, sizes, times): an installed, updated or
+    removed plugin changes it. A missing folder lists nothing."""
     entries: list[str] = []
     for root, dirs, files in os.walk(folder):
         dirs.sort()
@@ -379,21 +394,28 @@ def _plugins_digest() -> str:
     return _digest("\n".join(entries).encode())
 
 
-def catalog_key(storage: Path, modules: Sequence[str]) -> dict[str, Any]:
-    """What the catalog lists depends on; a change means a rescan."""
-    user_dir = storage / USER_DIR
-    modules_file = storage / MODULES_FILE
-    user_files: dict[str, list[int]] = {}
-    if user_dir.is_dir():
-        for path in sorted(user_dir.glob("*.py")):
+def _py_files(folder: Path) -> dict[str, list[int]]:
+    """A folder's *.py files by name, with their times and sizes."""
+    files: dict[str, list[int]] = {}
+    if folder.is_dir():
+        for path in sorted(folder.glob("*.py")):
             stat = path.stat()
-            user_files[path.name] = [stat.st_mtime_ns, stat.st_size]
+            files[path.name] = [stat.st_mtime_ns, stat.st_size]
+    return files
+
+
+def catalog_key(storage: Path, modules: Sequence[str]) -> dict[str, Any]:
+    """What the catalog lists depends on; a change means a rescan. The installed
+    filters' plugins and scripts count as the plugin folder and the user files do."""
+    modules_file = storage / MODULES_FILE
     return {
         "scanner": _digest(SCAN_PY.read_bytes()),
         "vapoursynth": _version("vapoursynth"),
         "vsjetpack": _version("vsjetpack"),
-        "plugins": _plugins_digest(),
-        "user_files": user_files,
+        "plugins": _plugins_digest(vspipe().parent / "plugins"),
+        "filter_plugins": _plugins_digest(storage / FILTER_PLUGINS),
+        "filter_scripts": _py_files(storage / FILTER_SCRIPTS),
+        "user_files": _py_files(storage / USER_DIR),
         "user_modules": {name: _version(project_name(name)) for name in modules},
         "user_modules_file": (
             _digest(modules_file.read_bytes()) if modules_file.is_file() else None
@@ -411,23 +433,13 @@ def _stored_key(catalog: Path) -> dict[str, Any] | None:
     return data.get("key")
 
 
-def run_scan(out: Path, user_dir: Path, modules_file: Path) -> None:
-    """Runs scan.py in a child process of VapourSynth's Python, which ends with the
-    worker; raises RuntimeError with the end of its stderr when it fails, or naming
-    the import it was in (a user file that hangs) when it takes longer than
-    SCAN_TIMEOUT s."""
-    command = [
-        str(vs_python()),
-        "-I",
-        "-B",
-        str(SCAN_PY),
-        "--out",
-        str(out),
-        "--user-dir",
-        str(user_dir),
-        "--modules-file",
-        str(modules_file),
-    ]
+def _run_scan_program(
+    arguments: Sequence[str], timeout: float
+) -> tuple[int | None, str]:
+    """Runs scan.py with `arguments` in a child process of VapourSynth's Python (with
+    vs_env()), which ends with the worker: its exit code (None when it took longer
+    than `timeout` s and was killed) and its stderr."""
+    command = [str(vs_python()), "-I", "-B", str(SCAN_PY), *arguments]
     # A file, not a pipe: a process that a user file started may keep the scan's stderr
     # open after the scan ended, and a pipe's reader would wait for it.
     with tempfile.TemporaryFile() as log:
@@ -440,30 +452,42 @@ def run_scan(out: Path, user_dir: Path, modules_file: Path) -> None:
             creationflags=_NO_WINDOW,
         ) as process:
             try:
-                process.wait(timeout=SCAN_TIMEOUT)
-            except subprocess.TimeoutExpired as error:
+                returncode: int | None = process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-                log.seek(0)
-                steps = [
-                    line.partition(STEP)[2]
-                    for line in log.read().decode("utf-8", "replace").splitlines()
-                    if STEP in line
-                ]
-                where = f"; it was still {steps[-1]}" if steps else ""
-                raise RuntimeError(
-                    f"The scan took longer than {SCAN_TIMEOUT} s{where}."
-                ) from error
+                returncode = None
         log.seek(0)
-        stderr = log.read().decode("utf-8", "replace")
-    if process.returncode != 0:
-        lines = [
-            line
-            for line in stderr.splitlines()
-            if not _API3_NOTICE.match(line) and STEP not in line
+        return returncode, log.read().decode("utf-8", "replace")
+
+
+def run_scan(
+    out: Path, user_dir: Path, modules_file: Path, scripts_dir: Path | None = None
+) -> None:
+    """Runs the scan (_run_scan_program); raises RuntimeError with the end of its
+    stderr when it fails, or naming the import it was in (a user file that hangs) when
+    it takes longer than SCAN_TIMEOUT s."""
+    arguments = [
+        "--out",
+        str(out),
+        "--user-dir",
+        str(user_dir),
+        "--modules-file",
+        str(modules_file),
+    ]
+    if scripts_dir is not None:
+        arguments += ["--scripts-dir", str(scripts_dir)]
+    returncode, stderr = _run_scan_program(arguments, SCAN_TIMEOUT)
+    if returncode is None:
+        steps = [
+            line.partition(STEP)[2] for line in stderr.splitlines() if STEP in line
         ]
-        tail = "\n".join(lines[-STDERR_TAIL_LINES:]).strip()
-        raise RuntimeError(tail or f"The scan exited with code {process.returncode}.")
+        where = f"; it was still {steps[-1]}" if steps else ""
+        raise RuntimeError(f"The scan took longer than {SCAN_TIMEOUT} s{where}.")
+    if returncode != 0:
+        raise RuntimeError(
+            stderr_tail(stderr) or f"The scan exited with code {returncode}."
+        )
 
 
 def ensure_catalog(storage: Path) -> Path | None:
@@ -475,7 +499,7 @@ def ensure_catalog(storage: Path) -> Path | None:
     earlier catalog (a failed scan keeps the earlier one)."""
     try:
         vspipe()
-    except VSScriptError:
+    except VSPathsError:
         logger.info("VapourSynth is not installed: no VapourSynth function catalog.")
         return None
     catalog = storage / CATALOG
@@ -493,7 +517,7 @@ def ensure_catalog(storage: Path) -> Path | None:
     written = catalog.with_name(CATALOG + ".tmp")
     logger.info("Scanning the VapourSynth functions into %s.", catalog)
     try:
-        run_scan(scanned, storage / USER_DIR, modules_file)
+        run_scan(scanned, storage / USER_DIR, modules_file, storage / FILTER_SCRIPTS)
         data = json.loads(scanned.read_text(encoding="utf-8"))
         if data.get("schema") != SCHEMA:
             raise ValueError(
@@ -518,19 +542,34 @@ def ensure_catalog(storage: Path) -> Path | None:
 
 
 def overlay_paths(storage: Path) -> list[Path]:
-    """The shipped overlays, then the user's (which win)."""
+    """The shipped overlays, then the user's, then the user's layout file (each later
+    one wins)."""
+    layout = storage / LAYOUT
     return [
         *sorted(SHIPPED_OVERLAYS.glob("*.toml")),
         *sorted((storage / OVERLAY_DIR).glob("*.toml")),
+        *([layout] if layout.is_file() else []),
     ]
 
 
-def _overlay_problem(key: str, value: object) -> str | None:
-    """Why an overlay key's value cannot be used, or None."""
+def node_names(parsed: Parsed) -> frozenset[str]:
+    """The names an overlay's family may give: FAMILIES and the user nodes of the
+    layout file (filters/layout.py)."""
+    names = set(FAMILIES)
+    for path, data in parsed:
+        if path.name == LAYOUT and path.parent.name != OVERLAY_DIR:
+            names.update(node.name for node in node_list(data))
+    return frozenset(names)
+
+
+def _overlay_problem(key: str, value: object, nodes: frozenset[str]) -> str | None:
+    """Why an overlay key's value cannot be used, or None; `nodes` are the names a
+    family may give (node_names)."""
     if key in ("label", "help", "class_default"):
         return None if isinstance(value, str) else "not a text"
     if key == "family":
-        return None if value in FAMILIES else "not one of the node names"
+        known = isinstance(value, str) and value in nodes
+        return None if known else "not one of the node names"
     if key in ("simple", "hidden"):
         names = isinstance(value, list) and all(isinstance(v, str) for v in value)
         return None if names else "not a list of parameter names"
@@ -572,6 +611,7 @@ def read_overlays(parsed: Parsed) -> dict[str, dict[str, Any]]:
     that cannot be read is logged and skipped, and so is a key that cannot be used (an
     earlier file's value of it stays)."""
     merged: dict[str, dict[str, Any]] = {}
+    nodes = node_names(parsed)
     for path, data in parsed:
         tables = data.get("method", {})
         if not isinstance(tables, dict):
@@ -584,7 +624,7 @@ def read_overlays(parsed: Parsed) -> dict[str, dict[str, Any]]:
                 continue
             entry = merged.setdefault(method_id, {})
             for key, value in table.items():
-                problem = _overlay_problem(key, value)
+                problem = _overlay_problem(key, value, nodes)
                 if problem is None and key in _NAME_TABLES:
                     entry[key] = {**entry.get(key, {}), **value}
                 elif problem is None:
@@ -676,6 +716,9 @@ def family_of(fn: Mapping[str, Any], overlay: Mapping[str, Any] | None) -> str:
         return str(overlay["family"])
     if fn["source"] == "user":
         return "User Functions"
+    # An installed filter script's, whatever its module's name: the layout places it.
+    if fn["source"] == "filter":
+        return "Any Function"
     family = FUNCTION_FAMILIES.get(fn["id"]) or MODULE_FAMILIES.get(fn["module"])
     return family or "Any Function"
 
@@ -846,7 +889,7 @@ def _method(
         defaults=dict(table.get("defaults", {})),
         docs=_param_docs(fn, init, params, table, glossary),
         many=returns_many(fn["returns"]),
-        user=fn["source"] == "user",
+        user=fn["source"] in ("user", "filter"),
     )
 
 
@@ -982,8 +1025,8 @@ def load_catalog(catalog: Path, overlays: Sequence[Path]) -> Catalog:
     tables = read_overlays(parsed)
     glossary = read_glossary(parsed)
     promoted = _promoted(parsed)
+    shipped = read_overlays([(p, d) for p, d in parsed if p.parent == SHIPPED_OVERLAYS])
     measured = _measured_methods(data.get("key") or {})
-    user_dir = catalog.parent / USER_DIR
     by_method: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for fn in data["functions"]:
         if fn.get("kind") == "bound":
@@ -1011,9 +1054,14 @@ def load_catalog(catalog: Path, overlays: Sequence[Path]) -> Catalog:
                 )
             if (tables.get(method.id) or {}).get("hide"):
                 continue
-            method = _with_search_path(method, fn, user_dir)
+            method = _with_search_path(method, fn, catalog.parent)
             common = method.rank is not None or method.id in promoted
-            method = replace(method, common=common)
+            shipped_family = family_of(fn, shipped.get(method.id))
+            method = replace(
+                method,
+                common=common,
+                moves_pixels=shipped_family in GEOMETRY_FAMILIES,
+            )
             overlay = tables.get(method.id) or {}
             methods.append(_with_frame_use(method, measured, overlay))
         except (KeyError, TypeError, ValueError) as error:
@@ -1026,6 +1074,7 @@ def _promoted(parsed: Parsed) -> set[str]:
     the texts (or an empty table): listed under Common. Shipped methods are listed by
     their rank."""
     ids: set[str] = set()
+    nodes = node_names(parsed)
     for path, data in parsed:
         if path.parent == SHIPPED_OVERLAYS:
             continue
@@ -1033,18 +1082,23 @@ def _promoted(parsed: Parsed) -> set[str]:
         for method_id, table in tables.items() if isinstance(tables, dict) else ():
             if not isinstance(table, dict):
                 continue
-            usable = {k for k, v in table.items() if _overlay_problem(k, v) is None}
+            usable = {
+                k for k, v in table.items() if _overlay_problem(k, v, nodes) is None
+            }
             if not table or usable - _TEXT_KEYS:
                 ids.add(method_id)
     return ids
 
 
-def _with_search_path(method: Method, fn: Mapping[str, Any], user_dir: Path) -> Method:
-    """A function of the user folder's files (not of a listed pip module) needs that
-    folder on the script's sys.path."""
-    if fn["source"] != "user" or not (user_dir / f"{fn['module']}.py").is_file():
+def _with_search_path(method: Method, fn: Mapping[str, Any], storage: Path) -> Method:
+    """A function of the user folder's files (not of a listed pip module), or of an
+    installed filter script, needs that folder on the script's sys.path."""
+    folder = {"user": storage / USER_DIR, "filter": storage / FILTER_SCRIPTS}.get(
+        fn["source"]
+    )
+    if folder is None or not (folder / f"{fn['module']}.py").is_file():
         return method
-    path = str(user_dir)
+    path = str(folder)
     members = tuple(replace(m, search_path=path) for m in method.members)
     return replace(method, search_path=path, members=members)
 

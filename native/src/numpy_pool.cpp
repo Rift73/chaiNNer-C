@@ -885,6 +885,16 @@ py::list idle_blocks()
     return result;
 }
 
+/* Committed pool capacity in bytes for an owning exact NumPy array; 0 if untracked, idle, or not owned. */
+size_t live_array_capacity(py::handle obj)
+{
+    if (!configured.load(std::memory_order_acquire)) return 0;
+    if (!PyArray_CheckExact(obj.ptr())) return 0;
+    auto *arr = reinterpret_cast<PyArrayObject *>(obj.ptr());
+    if (!PyArray_CHKFLAGS(arr, NPY_ARRAY_OWNDATA)) return 0;
+    return cn_numpy_pool_live_capacity(PyArray_DATA(arr));
+}
+
 }  // namespace
 
 void *cn_numpy_pool_allocate(size_t size) noexcept
@@ -910,6 +920,14 @@ void cn_numpy_pool_free(void *data) noexcept
 #endif
 }
 
+size_t cn_numpy_pool_live_capacity(const void *data) noexcept
+{
+    if (!configured.load(std::memory_order_acquire) || !pool_aligned(data)) return 0;
+    Locked held;
+    const Block *block = table_find(data);
+    return (block && block->live) ? block->capacity : 0;
+}
+
 void cn_bind_numpy_pool(py::module_ &module)
 {
     module.def("numpy_pool_install", &install,
@@ -920,4 +938,6 @@ void cn_bind_numpy_pool(py::module_ &module)
     module.def("numpy_pool_stats", &stats, "The handler's counters since the last reset, as a dict.");
     module.def("numpy_pool_reset", &reset, "Zero the handler's counters.");
     module.def("numpy_pool_idle_blocks", &idle_blocks, "The idle pool blocks, oldest first, as (address, capacity).");
+    module.def("numpy_pool_array_capacity", &live_array_capacity, py::arg("array"),
+               "Committed pool capacity in bytes for an owning exact NumPy array backed by the live pool; 0 otherwise.");
 }

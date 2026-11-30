@@ -12,7 +12,7 @@ archived vspreview).
 Install the **VapourSynth** package in the dependency manager: VapourSynth 81, vs-jetpack 2.2.6 with its source,
 deinterlacing, denoising and scaling plugins, MVTools 9, CAS, the noise plugin (Deband and Grain's Grainer), vszip CUDA
 (BM3D, NL-Means, DFTTest on NVIDIA GPUs),
-DFTTest2, the rainbow and dot crawl removers Bifrost 4.0, DotKill 4.0 and DeDot 4.0 (Denoise), and vsview 0.13.0, about
+DFTTest2, the rainbow and dot crawl removers Bifrost 4.0, DotKill 4.0 and DeDot 4.0 (Denoise), and the bundled vsview 0.15.1+chainner.7 fork, about
 1.75 GB. It goes into chaiNNer-C's own Python; a VapourSynth you installed yourself
 is not used, changed or loaded. Uninstall removes it with what pip pulled in for it that nothing else installed needs
 (vsview's PySide6, the plugins); NumPy, SciPy and what chaiNNer-C or your user modules need stay. VapourSynth runs in its own processes (vspipe, its command-line runner, and vsview),
@@ -26,8 +26,8 @@ Every chain starts with **Load Clip** (Open a video (BestSource)), not Load Vide
 clip, and most cannot take single frames. Then the filter nodes, and at the end one of:
 
 - **Preview Clips**: a Run renders nothing; it opens vsview, which computes each frame when you scrub to it. The first
-  Run on a new video waits while BestSource indexes the file once. After a change, Run again and the open vsview
-  reloads by itself; if it does not, press Reload Script (Ctrl+R).
+  Run on a new video waits while BestSource indexes the file once. After a change, Run again to reload the
+  existing viewer. The node reports a reload failure. Ctrl+R also reloads directly in the viewer.
 - **Clip Frames**: the frames as images, for Save Image or Save Video (use its own Index and FPS). Its seek bar fills
   after the first Run; Run this frame renders that one frame through the whole chain, correct after field matching.
 - **Save Script**: the chain as a `.vpy` file.
@@ -108,13 +108,16 @@ script, checks it with one trial evaluation, and opens vsview with each clip as 
 clip without a name takes the name of its node's Method entry (Denoise, strong (BM3D), say), or Clip 2 and so on when
 two clips share it. The window title lists the tab names. If the check fails, the error shows on its node, no window
 opens, and an open window keeps the last script that worked. Each Preview Clips node has one window. While it is open, also after chaiNNer-C restarts, a run
-rewrites the script and the window reloads it within a second, as **Reload Script** (Ctrl+R) does: frame, tab and zoom
-stay. After you close it the next run opens a new one. If vsview ends within three seconds of its start, the node
+rewrites the script and requests a reload. The viewer keeps the frame, tab and zoom, just as it does with
+**Reload Script** (Ctrl+R). After you close it the next run opens a new one. The viewer acknowledges startup over its local command connection. If it exits before acknowledging, the node
 reports it with the end of `vsview.log`. vsview keeps its settings in `%LOCALAPPDATA%\vsview`.
 
-vsview has no interface for reloading from outside, so `backend/src/nodes/impl/vapoursynth/viewer.py` starts it and
-uses a few of its internals, listed in that file. If one is missing after a vsview update, vsview runs as before (press
-Ctrl+R) and `vsview.log` says that auto-reload is off and why.
+The bundled fork accepts local commands for a single script. It answers Run after the reloaded frame is ready,
+reports a busy workspace, or returns an error for the node. The Windows canvas can maximize the same viewer window.
+Qt menus, nested menus and dialogs open inside the node. Windows file pickers open as system dialogs.
+For SDR video, the viewer supplies the original pixels and the surrounding controls separately to the native canvas.
+Closing the editor restores that viewer as a separate window. Linux opens the separate viewer directly. The wheel
+and matching source are in `backend/src/dependencies/whls/vsview/`.
 
 ## Clip Frames and Frames to Clip
 
@@ -202,8 +205,9 @@ setting takes one expression for every plane or a list with one per plane (`['x 
 the Clip input goes away and the output becomes "Clip or filter". Example: Deinterlace > Field match (VFM) has a
 "Post-process" setting; add a second Deinterlace node with Method NNEDI3 deinterlace and Use as filter on, and wire it
 in. That is `vfm(postprocess=NNEDI3(...).deinterlace)`: two nodes, one wire. Denoise > Prefilter does the same for
-Motion-compensated degrain's Prefilter. **Any Function** has up to 12 rows `name = value` (a Python value: a number,
-'text', True, a list; never code) and two sockets for a clip or filter, each with the argument name it fills.
+Motion-compensated degrain's Prefilter. **Any Function** shows each function's settings as the other nodes do, with
+Simple and Advanced; a setting of a type it does not know takes a Python value as text (a number, 'text', True, a list;
+never code).
 
 A function that returns several clips (Shift Clip Multi, SplitPlanes) gives them as one output: wire it into a setting that takes several clips (Interleave, Splice, Stack, Expression's clips); a setting that takes one clip says so on its node.
 
@@ -271,6 +275,56 @@ again (a few seconds) if your files, `user_modules.toml`, the plugins or the Vap
 and re-reads the overlays. A scan that takes over two minutes is stopped, and the log names the file or module it was
 importing: a file's import must not wait (move slow work into its functions).
 
+## Filter Library
+
+The Filter Library installs more VapourSynth plugins and scripts and decides which node each of their functions goes
+to. Open it with the funnel button in the header (beside Manage Dependencies), **File > Filter Library...**, or **Add
+filter...** at the end of the node search on an empty part of the canvas; once the library has loaded the catalog in
+this session, that search also lists matching filters under **Available to install**. It needs the VapourSynth package
+and a running backend: opened earlier, it says the backend is starting and loads when it is ready.
+
+- **Library.** The catalog is vsrepo's package list (VapourSynth's own plugin repository), downloaded once and kept.
+  Search by name, category or what a filter does; the left column has All, Installed, Favourites, Recent (the last ten
+  you looked at or installed) and the catalog's categories. **Install** downloads the package and what it needs,
+  checks the files against the catalog's SHA-256 hashes (a wheel against the package index's), and loads every new plugin in a separate VapourSynth process
+  before anything is installed, so a plugin that does not load is refused with VapourSynth's reason. A package that
+  also exists as a Python wheel is installed as the wheel, with chaiNNer-C's own pip; one already in chaiNNer-C's
+  Python is shown as included.
+- **Cannot run.** About 85 of the catalog's plugins are built for VapourSynth's older plugin interface (API 3), which
+  VapourSynth 81 refuses. They are listed greyed at the end with "Built for an older VapourSynth" and cannot be
+  installed from the catalog. A newer build of such a plugin, from its author, can still be added with **Add file**.
+- **Add file.** Your own plugin (`.dll`), script (`.py`), archive (`.zip`, `.7z`, `.rar`) or folder goes in as one
+  package: choose it, or drop it on the window. It is checked and test-loaded like a catalog package. `.7z` and
+  `.rar` are read with Windows' own `tar`.
+- **Where should it go?** After the download, each function found gets a row: the node it goes to (chaiNNer-C suggests one, or
+  **New node...** with a name of yours), the name it has in that node's Method list, and **Hide**.
+  **Install** puts the files in place and writes the placements; **Cancel** throws the download away. The node list
+  reloads by itself (the backend's worker restarts, which also closes open vsview windows); no app restart is needed.
+- **Update** stages an installed package's newest release; its functions keep their nodes and names. **Remove** takes
+  out exactly the files the package installed and its functions, and, if you leave the box ticked, the dependencies
+  that were installed for it alone. A package that another installed package needs is not removed: the library names
+  the one that needs it.
+- **Manage.** Every node with its entries: move an entry to another node or to a new one, rename it, hide or show it,
+  remove the filter it comes from; rename or delete your own nodes. Deleting a node sends its entries back to the
+  nodes chaiNNer-C ships them in, or, if you choose, an installed filter's entries to Any Function. Each change is
+  saved at once. When the open chain uses a function you move, hide or remove, the library says so first.
+- **While a chain runs** an install, a removal or a change in Manage waits: the worker cannot restart without ending
+  the run. The library says so and offers to try again.
+
+Where it is kept, in `<storage>\vapoursynth`: `filters\plugins` (catalog plugins in `vsrepo`, your own plugin files
+each in a folder of their own), `filters\scripts` (scripts), `filters\installed.json` (what each package installed,
+written last by every change; an install that a crash interrupted is rolled back at the next start), and
+`layout.toml`, your nodes and where each function goes. `layout.toml` is the one file to back up, or to copy to
+another PC (install the same filters there too); an overlay of yours names the same keys, and `layout.toml` wins over
+it. The plugins load from `filters\plugins` in chaiNNer-C's VapourSynth processes only; Save Script's `.vpy` files
+opened in another previewer do not see them unless it loads them.
+
+A function's settings are saved per node: when a function moves to another node, a saved chain that uses it may need
+the function chosen again in its new node. Renaming one of your nodes keeps the chains that use it.
+
+On Linux the engine is the same (catalog, install, update, remove, layout), with `.so` plugins from the catalog's Linux
+builds (x86-64 only); `.7z` and `.rar` need `bsdtar` or `7z` on the PATH. The Filter Library window is not part of the Linux app.
+
 ## Linux
 
 The same package works on Linux x86-64; paths read `<storage>/vapoursynth` and the like, and `vspipe` is the file
@@ -294,7 +348,7 @@ The same package works on Linux x86-64; paths read `<storage>/vapoursynth` and t
   do not load.
 - **Preview Clips** needs a desktop session (X11 or Wayland), Qt's `libxcb-cursor0` and glibc 2.34 or newer (vsview).
   Below glibc 2.34 or without a session the node says so; Save Script writes the script for another previewer. If
-  vsview ends within three seconds of its start, the node reports it with the end of `vsview.log`, which has Qt's
+  vsview exits before acknowledging startup, the node reports it with the end of `vsview.log`, which has Qt's
   reason. vsview keeps its settings in `~/.config/vsview`.
 
 ## Limits and known gaps
@@ -306,8 +360,7 @@ The same package works on Linux x86-64; paths read `<storage>/vapoursynth` and t
   prefilter (that one also leaves dark areas out).
 - AI Upscale ignores chaiNNer's PyTorch and ONNX settings (GPU
   choice, memory limit), offers no BF16, and takes gray through the nodes' BT.601 luma.
-- Any Function calls a class's method without constructor settings. An error in an import line shows on the node that
-  runs the script, a bad filter setting on the node it is wired into.
+- An error in an import line shows on the node that runs the script, a bad filter setting on the node it is wired into.
 - Do not upgrade MVTools: the dependency manager accepts a newer version, but 10 breaks Motion-compensated degrain.
 - Grainer's Strength starts at 0, which adds no grain. Its noise plugin (vsnoise 1.3, GPL-3.0) has two faults of its own.
   Poisson has no float path, so Grainer's Poisson runs a float clip or an image through 16 bits (values outside 0..1

@@ -65,12 +65,27 @@ typedef enum chn_hir_look {
     CHN_HIR_LOOK_WORD_ASCII = 1 << 6,         /* Look::WordAscii */
     CHN_HIR_LOOK_WORD_ASCII_NEGATE = 1 << 7,  /* Look::WordAsciiNegate */
     CHN_HIR_LOOK_WORD_UNICODE = 1 << 8,       /* Look::WordUnicode */
-    CHN_HIR_LOOK_WORD_UNICODE_NEGATE = 1 << 9 /* Look::WordUnicodeNegate */
+    CHN_HIR_LOOK_WORD_UNICODE_NEGATE = 1 << 9, /* Look::WordUnicodeNegate */
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+    CHN_HIR_LOOK_WORD_START_ASCII = 1 << 10,
+    CHN_HIR_LOOK_WORD_END_ASCII = 1 << 11,
+    CHN_HIR_LOOK_WORD_START_UNICODE = 1 << 12,
+    CHN_HIR_LOOK_WORD_END_UNICODE = 1 << 13,
+    CHN_HIR_LOOK_WORD_START_HALF_ASCII = 1 << 14,
+    CHN_HIR_LOOK_WORD_END_HALF_ASCII = 1 << 15,
+    CHN_HIR_LOOK_WORD_START_HALF_UNICODE = 1 << 16,
+    CHN_HIR_LOOK_WORD_END_HALF_UNICODE = 1 << 17,
+#endif
 } chn_hir_look;
 
-/* LookSet { bits: u16 }. */
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+typedef uint32_t chn_hir_look_bits;
+#else
+typedef uint16_t chn_hir_look_bits;
+#endif
+
 typedef struct chn_hir_look_set {
-    uint16_t bits; /* LookSet::bits */
+    chn_hir_look_bits bits;
 } chn_hir_look_set;
 
 /* LookSet::empty */
@@ -81,13 +96,13 @@ static inline chn_hir_look_set chn_hir_look_set_empty(void) {
 
 /* LookSet::full (every bit, !0) */
 static inline chn_hir_look_set chn_hir_look_set_full(void) {
-    chn_hir_look_set set = {UINT16_MAX};
+    chn_hir_look_set set = {(chn_hir_look_bits)~(chn_hir_look_bits)0};
     return set;
 }
 
 /* LookSet::singleton */
 static inline chn_hir_look_set chn_hir_look_set_singleton(chn_hir_look look) {
-    chn_hir_look_set set = {(uint16_t)look};
+    chn_hir_look_set set = {(chn_hir_look_bits)look};
     return set;
 }
 
@@ -98,24 +113,31 @@ static inline bool chn_hir_look_set_is_empty(chn_hir_look_set set) {
 
 /* LookSet::contains */
 static inline bool chn_hir_look_set_contains(chn_hir_look_set set, chn_hir_look look) {
-    return (set.bits & (uint16_t)look) != 0;
+    return (set.bits & (chn_hir_look_bits)look) != 0;
 }
 
 /* LookSet::contains_word (Unicode or ASCII, plain or negated) */
 static inline bool chn_hir_look_set_contains_word(chn_hir_look_set set) {
     return (set.bits & (CHN_HIR_LOOK_WORD_ASCII | CHN_HIR_LOOK_WORD_ASCII_NEGATE
-        | CHN_HIR_LOOK_WORD_UNICODE | CHN_HIR_LOOK_WORD_UNICODE_NEGATE)) != 0;
+        | CHN_HIR_LOOK_WORD_UNICODE | CHN_HIR_LOOK_WORD_UNICODE_NEGATE
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+        | CHN_HIR_LOOK_WORD_START_ASCII | CHN_HIR_LOOK_WORD_END_ASCII
+        | CHN_HIR_LOOK_WORD_START_UNICODE | CHN_HIR_LOOK_WORD_END_UNICODE
+        | CHN_HIR_LOOK_WORD_START_HALF_ASCII | CHN_HIR_LOOK_WORD_END_HALF_ASCII
+        | CHN_HIR_LOOK_WORD_START_HALF_UNICODE | CHN_HIR_LOOK_WORD_END_HALF_UNICODE
+#endif
+        )) != 0;
 }
 
 /* LookSet::union */
 static inline chn_hir_look_set chn_hir_look_set_union(chn_hir_look_set a, chn_hir_look_set b) {
-    chn_hir_look_set set = {(uint16_t)(a.bits | b.bits)};
+    chn_hir_look_set set = {(chn_hir_look_bits)(a.bits | b.bits)};
     return set;
 }
 
 /* LookSet::intersect */
 static inline chn_hir_look_set chn_hir_look_set_intersect(chn_hir_look_set a, chn_hir_look_set b) {
-    chn_hir_look_set set = {(uint16_t)(a.bits & b.bits)};
+    chn_hir_look_set set = {(chn_hir_look_bits)(a.bits & b.bits)};
     return set;
 }
 

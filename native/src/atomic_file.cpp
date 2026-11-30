@@ -471,7 +471,7 @@ void AtomicTarget::rename(const std::filesystem::path *source) {
     state_ = State::committed;
 }
 
-bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> data) {
+bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> data, bool durable) {
     if (holds(final, data)) return false;
     refuse_unwritable(final);
     AtomicTarget target(final);
@@ -490,6 +490,11 @@ bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> d
             throw FileError(error, false, final);
         }
         done += size_t(written);
+    }
+    if (durable && _commit(fd) != 0) {
+        const int error = errno;
+        _close(fd);
+        throw FileError(error, false, final);
     }
     if (_close(fd) != 0) throw FileError(errno, false, final);
     target.rename();
@@ -525,7 +530,7 @@ void AtomicTarget::rename(const std::filesystem::path *source) {
     state_ = State::committed;
 }
 
-bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> data) {
+bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> data, bool durable) {
     if (holds(final, data)) return false;
     refuse_unwritable(final);
     AtomicTarget target(final);
@@ -542,6 +547,11 @@ bool write_atomic(const std::filesystem::path &final, std::span<const uint8_t> d
             throw FileError(error, false, final);
         }
         done += size_t(written);
+    }
+    if (durable && fsync(fd) != 0) {
+        const int error = errno;
+        close(fd);
+        throw FileError(error, false, final);
     }
     if (close(fd) != 0) throw FileError(errno, false, final);
     target.rename();

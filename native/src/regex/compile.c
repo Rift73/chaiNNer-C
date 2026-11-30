@@ -548,6 +548,14 @@ static bool c_empty_look(compiler *c, chn_empty_look look, patch *out, bool *som
     return true;
 }
 
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+static bool c_editor_look(compiler *c, chn_empty_look forward, chn_empty_look reverse, patch *out, bool *some) {
+    /* The existing NFA can read both neighboring code points. The DFA's empty flags omit these assertions. */
+    c->p->dfa_size_limit = 0;
+    return c_empty_look(c, c->p->is_reverse ? reverse : forward, out, some);
+}
+#endif
+
 /* core::str::from_utf8(bytes).is_ok() */
 static bool is_utf8(const uint8_t *bytes, size_t len) {
     size_t i = 0;
@@ -871,15 +879,42 @@ static bool c_expr(compiler *c, const chn_hir *expr, patch *out, bool *some) {
         case CHN_HIR_LOOK_END_LF:
             set_range(c, '\n', '\n');
             return c_empty_look(c, c->p->is_reverse ? CHN_LOOK_START_LINE : CHN_LOOK_END_LINE, out, some);
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+        case CHN_HIR_LOOK_START_CRLF:
+            return c_editor_look(c, CHN_LOOK_START_LINE_CRLF, CHN_LOOK_END_LINE_CRLF, out, some);
+        case CHN_HIR_LOOK_END_CRLF:
+            return c_editor_look(c, CHN_LOOK_END_LINE_CRLF, CHN_LOOK_START_LINE_CRLF, out, some);
+        case CHN_HIR_LOOK_WORD_START_ASCII:
+            return c_editor_look(c, CHN_LOOK_WORD_START_ASCII, CHN_LOOK_WORD_END_ASCII, out, some);
+        case CHN_HIR_LOOK_WORD_END_ASCII:
+            return c_editor_look(c, CHN_LOOK_WORD_END_ASCII, CHN_LOOK_WORD_START_ASCII, out, some);
+        case CHN_HIR_LOOK_WORD_START_UNICODE:
+            return c_editor_look(c, CHN_LOOK_WORD_START_UNICODE, CHN_LOOK_WORD_END_UNICODE, out, some);
+        case CHN_HIR_LOOK_WORD_END_UNICODE:
+            return c_editor_look(c, CHN_LOOK_WORD_END_UNICODE, CHN_LOOK_WORD_START_UNICODE, out, some);
+        case CHN_HIR_LOOK_WORD_START_HALF_ASCII:
+            return c_editor_look(c, CHN_LOOK_WORD_START_HALF_ASCII, CHN_LOOK_WORD_END_HALF_ASCII, out, some);
+        case CHN_HIR_LOOK_WORD_END_HALF_ASCII:
+            return c_editor_look(c, CHN_LOOK_WORD_END_HALF_ASCII, CHN_LOOK_WORD_START_HALF_ASCII, out, some);
+        case CHN_HIR_LOOK_WORD_START_HALF_UNICODE:
+            return c_editor_look(c, CHN_LOOK_WORD_START_HALF_UNICODE, CHN_LOOK_WORD_END_HALF_UNICODE, out, some);
+        case CHN_HIR_LOOK_WORD_END_HALF_UNICODE:
+            return c_editor_look(c, CHN_LOOK_WORD_END_HALF_UNICODE, CHN_LOOK_WORD_START_HALF_UNICODE, out, some);
+#else
         case CHN_HIR_LOOK_START_CRLF:
         case CHN_HIR_LOOK_END_CRLF:
             return fail(c, CHN_COMPILE_SYNTAX, "CRLF-aware line anchors are not supported yet");
+#endif
         case CHN_HIR_LOOK_WORD_ASCII:
             set_word_boundary(c);
             return c_empty_look(c, CHN_LOOK_WORD_BOUNDARY_ASCII, out, some);
         case CHN_HIR_LOOK_WORD_ASCII_NEGATE:
+#ifdef CHN_REGEX_EDITOR_ASSERTIONS
+            return c_editor_look(c, CHN_LOOK_NOT_WORD_BOUNDARY_ASCII, CHN_LOOK_NOT_WORD_BOUNDARY_ASCII, out, some);
+#else
             set_word_boundary(c);
             return c_empty_look(c, CHN_LOOK_NOT_WORD_BOUNDARY_ASCII, out, some);
+#endif
         case CHN_HIR_LOOK_WORD_UNICODE:
             c->p->has_unicode_word_boundary = true;
             set_word_boundary(c);
@@ -945,10 +980,12 @@ chn_compile_status chn_compile(const chn_hir *expr, size_t size_limit, bool byte
     c.hole_len = 1; /* node 0 is the empty list */
     bool ok = c.sc_sparse && c.sc_dense ? true : nomem(&c);
     /* Compiler::compile_one */
+#ifndef CHN_REGEX_EDITOR_ASSERTIONS
     if (ok && chn_hir_look_set_contains(expr->props.look_set, CHN_HIR_LOOK_WORD_ASCII_NEGATE)) {
         ok = fail(&c, CHN_COMPILE_SYNTAX,
             "ASCII-only \\B is not allowed in Unicode regexes because it may result in invalid UTF-8 matches");
     }
+#endif
     patch dotstar = {{0, 0}, 0};
     if (ok) {
         out->is_anchored_start = chn_hir_look_set_contains(expr->props.look_set_prefix, CHN_HIR_LOOK_START);

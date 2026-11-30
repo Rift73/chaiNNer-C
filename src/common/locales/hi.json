@@ -25,6 +25,31 @@
             "unableToProcessNodes": "बैकएंड नोड्स को प्रोसेस नहीं किया जा सकता।"
         }
     },
+    "execution": {
+        "modifiedWhileRunning": "आप चेन को उसके चलते समय बदल रहे हैं। इन बदलावों का मौजूदा निष्पादन पर असर नहीं पड़ेगा।",
+        "modifiedWhilePaused": "आप चेन को उसके रुके होने पर बदल रहे हैं। दोबारा शुरू होने पर भी इन बदलावों का मौजूदा निष्पादन पर असर नहीं पड़ेगा।",
+        "noEffectiveNodes": "कोई भी नोड असर डालने वाला नहीं है। छवियों/फ़ाइलों को देखने या आउटपुट करने का प्रयास करें।",
+        "allNodesDisabled": "सभी नोड्स अक्षम हैं। चलाने के लिए कोई नोड नहीं है।",
+        "noNodes": "चलाने के लिए कोई नोड नहीं है।",
+        "invalidNodes": "एडिटर में अमान्य नोड्स हैं। चलाने से पहले उन्हें ठीक करें।",
+        "previousStillRunning": "शुरू नहीं हो सकता क्योंकि पिछला एक्ज़ीक्यूटर अभी भी चल रहा है।",
+        "unexpectedErrorDetail": "एक अप्रत्याशित त्रुटि हुई: {{error}}",
+        "unexpectedError": "एक अप्रत्याशित त्रुटि हुई।"
+    },
+    "chain": {
+        "opensOnceLoaded": "chaiNNer के सभी नोड्स लोड कर लेने के बाद {{path}} खुलेगा।",
+        "fileInvalidConnectionsTitle": "फ़ाइल में अमान्य कनेक्शन हैं",
+        "fileInvalidConnections": "आप जो फ़ाइल खोलने का प्रयास कर रहे हैं उसमें {{count}} ऐसे कनेक्शन हैं जो अपने नोड्स से मेल नहीं खाते: ऐसा इनपुट या आउटपुट जो नोड में नहीं है, एक इनपुट में दूसरा कनेक्शन, या एक लूप। फ़ाइल अब इनके बिना लोड होगी और असहेजी के रूप में चिह्नित होगी, इसलिए सहेजने पर ये फ़ाइल से हट जाएंगे।",
+        "fileInvalidNodesTitle": "फ़ाइल में अमान्य नोड्स हैं",
+        "fileInvalidNodes": "आप जो फ़ाइल खोलने का प्रयास कर रहे हैं उसमें {{count}} ऐसे नोड्स हैं जो आपके सिस्टम पर उपलब्ध नहीं हैं:\n\n{{nodes}}\n\nनिर्भरता प्रबंधक में देखें कि कहीं कोई निर्भरता लापता तो नहीं है; chaiNNer के किसी अन्य संस्करण के नोड्स यहां मौजूद नहीं हो सकते। फ़ाइल अब इन नोड्स के बिना लोड होगी और असहेजी के रूप में चिह्नित होगी, इसलिए सहेजने पर ये फ़ाइल से हट जाएंगे।",
+        "unableToOpenFile": "फ़ाइल {{path}} नहीं खोली जा सकी\n\n{{error}}",
+        "unavailableNodesTitle": "चेन में अनुपलब्ध नोड्स हैं",
+        "unavailableNodes": "चेन में {{count}} ऐसे नोड्स हैं जो अब आपके सिस्टम पर उपलब्ध नहीं हैं:\n\n{{nodes}}\n\nनिर्भरता प्रबंधक में देखें कि कहीं कोई निर्भरता लापता तो नहीं है। चेन अब इन नोड्स के बिना है और असहेजी के रूप में चिह्नित है, इसलिए सहेजने पर ये फ़ाइल से हट जाएंगे।",
+        "invalidConnectionsTitle": "चेन में अमान्य कनेक्शन हैं",
+        "invalidConnections": "चेन में {{count}} ऐसे कनेक्शन हैं जो अब अपने नोड्स से मेल नहीं खाते (ऐसा इनपुट या आउटपुट जो नोड में अब नहीं है)। चेन अब इनके बिना है और असहेजी के रूप में चिह्नित है, इसलिए सहेजने पर ये फ़ाइल से हट जाएंगे।",
+        "clipboardInvalidNodesTitle": "क्लिपबोर्ड में अमान्य नोड्स हैं",
+        "clipboardInvalidNodes": "कॉपी की गई चेन में {{count}} ऐसे नोड्स हैं जो आपके सिस्टम पर उपलब्ध नहीं हैं:\n\n{{nodes}}\n\nनिर्भरता प्रबंधक में देखें कि कहीं कोई निर्भरता लापता तो नहीं है; chaiNNer के किसी अन्य संस्करण के नोड्स यहां मौजूद नहीं हो सकते। चेन इन नोड्स के बिना पेस्ट की गई।"
+    },
     "header": {
         "alpha": "अल्फा",
         "pause": "विराम दें",
@@ -42,7 +67,24 @@
         "viewReleaseOnGitHub": "GitHub पर रिलीज़ देखें",
         "downloadFromWebsite": "chaiNNer.app से डाउनलोड करें",
         "ignoreUpdate": "अपडेट को नज़रअंदाज़ करें",
-        "viewUpdate": "अपडेट देखें"
+        "viewUpdate": "अपडेट देखें",
+        "checkForUpdates": "अपडेट जांचें",
+        "upToDate": "आप अप-टू-डेट हैं: chaiNNer-C v{{version}}।",
+        "developmentBuildUpdates": "यह एक डेवलपमेंट बिल्ड है: केवल नया संस्करण ही अपडेट माना जाता है।",
+        "couldNotCheckForUpdates": "अपडेट की जांच नहीं हो सकी: {{error}}",
+        "updateAvailableOpenRelease": "एक अपडेट उपलब्ध है: {{version}}। क्या आप उसका रिलीज़ पेज खोलना चाहेंगे?",
+        "ignoreRelease": "इस रिलीज़ के लिए दोबारा न दिखाएं",
+        "openReleasePage": "रिलीज़ पेज खोलें",
+        "updateAvailableInstall": "एक अपडेट उपलब्ध है: {{version}}। अभी अपडेट करने पर यह डाउनलोड और इंस्टॉल होगा, और chaiNNer-C फिर से शुरू होगा; आपकी सेटिंग्स और इंस्टॉल किए गए पैकेज बने रहेंगे।",
+        "updateDownloading": "{{version}} डाउनलोड हो रहा है: {{percentage}} %। इसके बाद chaiNNer-C बंद होगा, इसे इंस्टॉल करेगा और फिर से शुरू होगा।",
+        "updateNow": "अभी अपडेट करें",
+        "updateFailedTitle": "अपडेट इंस्टॉल नहीं हुआ",
+        "updateFailed": "अपडेट नहीं हो सका: {{error}}",
+        "updateInstalledTitle": "अपडेट हो गया",
+        "updateInstalled": "chaiNNer-C को {{release}} पर अपडेट कर दिया गया।",
+        "updateInstallFailed": "{{release}} का अपडेट इंस्टॉल नहीं हो सका: {{message}} इसकी zip फ़ाइल {{zip}} में रखी गई है।",
+        "updateResultUnreadableTitle": "अपडेट का परिणाम नहीं पढ़ा गया",
+        "updateResultUnreadable": "पिछले अपडेट का परिणाम पढ़ा नहीं जा सका। कारण {{folder}} में लॉग में दिया गया है।"
     },
     "inputs": {
         "copyInputOverrideId": "इनपुट ओवरराइड ID कॉपी करें",
@@ -51,7 +93,9 @@
             "copyFullDirectoryPath": "पूरा डायरेक्टरी पाथ कॉपी करें",
             "openInFileExplorer": "फ़ाइल एक्सप्लोरर में खोलें",
             "selectDirectory": "एक डायरेक्टरी चुनें...",
-            "clickToSelect": "चुनने के लिए क्लिक करें..."
+            "clickToSelect": "चुनने के लिए क्लिक करें...",
+            "onlyOneDirectory": "{{label}} केवल एक डायरेक्टरी स्वीकार करता है।",
+            "dropDirectory": "{{label}} पर फ़ाइल नहीं, डायरेक्टरी ड्रॉप करें।"
         },
         "extractValueIntoNode": "नोड में मान निकालें",
         "file": {
@@ -78,12 +122,47 @@
         },
         "rgbHex": {
             "hex": "Hex"
+        },
+        "videoSeek": {
+            "firstFrame": "पहला फ़्रेम (Home)",
+            "frameBack": "पिछला फ़्रेम (Left)",
+            "frameForward": "अगला फ़्रेम (Right)",
+            "in": "शुरुआत सेट करें",
+            "lastFrame": "आखिरी फ़्रेम (End)",
+            "loopRunsAllItems": "यहां \"इस फ़्रेम को चलाएं\" बंद है: सीक बार के बिना लूप स्रोत (जैसे Load Images) भी इस व्यूअर को फ़ीड करता है।",
+            "out": "अंत सेट करें",
+            "runThisFrame": "इस फ़्रेम को चलाएं",
+            "secondBack": "1 सेकंड पीछे (Shift+Left)",
+            "secondForward": "1 सेकंड आगे (Shift+Right)",
+            "setIn": "फ़्रेम रेंज यहां से शुरू करें",
+            "setOut": "फ़्रेम रेंज यहां खत्म करें",
+            "tenBack": "10 फ़्रेम पीछे (Shift+Left)",
+            "tenForward": "10 फ़्रेम आगे (Shift+Right)",
+            "waitingForVideo": "नोड के वीडियो पढ़ लेने के बाद ही सीक बार काम करता है।",
+            "waitingForVideos": "इस नोड से पहले के नोड्स के वीडियो पढ़ लेने के बाद ही सीक बार काम करता है।"
+        },
+        "dropdown": {
+            "search": "खोजें...",
+            "noMatchingOptions": "कोई मेल खाता विकल्प नहीं।"
         }
     },
     "outputs": {
         "largeImage": {
+            "backgroundBlack": "बैकग्राउंड: काला",
+            "backgroundTheme": "बैकग्राउंड: थीम का रंग",
+            "backgroundWhite": "बैकग्राउंड: सफ़ेद",
+            "close": "बंद करें (Esc)",
+            "compareA": "स्प्लिट के बाईं ओर की छवि (A)",
+            "compareB": "स्प्लिट के दाईं ओर की छवि (B)",
+            "fit": "विंडो में फ़िट करें (डबल क्लिक)",
+            "fullscreen": "फ़ुल स्क्रीन (F)",
             "imageNotAvailable": "छवि उपलब्ध नहीं है।",
-            "imagePreviewFailed": "छवि पूर्वावलोकन लोड नहीं हो सका, संभवतः असमर्थित फ़ाइल प्रकार।"
+            "imagePreviewFailed": "छवि पूर्वावलोकन लोड नहीं हो सका, संभवतः असमर्थित फ़ाइल प्रकार।",
+            "maximize": "बड़ा करें",
+            "realSize": "वास्तविक आकार",
+            "split": "A और B के बीच स्प्लिट",
+            "swap": "A और B की अदला-बदली करें",
+            "zoomOfPreview": "{{percent}} % (पूर्वावलोकन {{width}} px)"
         },
         "model": {
             "modelNotAvailable": "मॉडल डेटा उपलब्ध नहीं है।"
@@ -188,8 +267,14 @@
         "checkingPython": "वैध Python के लिए सिस्टम वातावरण की जांच कर रहे हैं...",
         "downloadingPython": "एकीकृत Python डाउनलोड कर रहे हैं...",
         "extractingPython": "डाउनलोड की गई फ़ाइलें निकाल रहे हैं...",
+        "waitingForPython": "दूसरे chaiNNer-C के Python इंस्टॉल करना पूरा करने की प्रतीक्षा कर रहे हैं...",
         "loading": "लोड हो रहा है...",
-        "startingBackend": "बैकएंड प्रक्रिया शुरू कर रहे हैं..."
+        "startingBackend": "बैकएंड प्रक्रिया शुरू कर रहे हैं...",
+        "proxyHint": "डाउनलोड आपके सिस्टम की प्रॉक्सी सेटिंग्स का उपयोग करता है, या HTTPS_PROXY सेट होने पर उसका।",
+        "errorLabel": "त्रुटि:",
+        "installFailedTitle": "एक पैकेज अपडेट नहीं हो सका",
+        "installFailed": "{{packages}} इंस्टॉल नहीं हो सका, इसलिए chaiNNer पुराने संस्करण के साथ चलता है: जिन मॉडलों को नए संस्करण की ज़रूरत है (जैसे RSR) वे लोड नहीं होंगे। अगली बार शुरू करने पर फिर से कोशिश की जाएगी।",
+        "installProxyHint": "इसके लिए इंटरनेट एक्सेस चाहिए; HTTPS_PROXY में प्रॉक्सी सेट होनी चाहिए।"
     },
     "typeTags": {
         "optional": "वैकल्पिक"
@@ -220,6 +305,7 @@
         "dutch": "Nederlands",
         "polish": "Polski",
         "turkish": "Türkçe",
+        "ukrainian": "Українська",
         "hindi": "हिन्दी",
         "brazilianPortuguese": "Português (Brasil)"
     },
@@ -284,6 +370,175 @@
         "brackets": {
             "open": "[",
             "close": "]"
+        },
+        "updatesAvailableDescription": "{{count}} पैकेजों की निर्भरताओं के लिए अपडेट उपलब्ध हैं।",
+        "failedToInstall": "{{name}} इंस्टॉल नहीं हो सका",
+        "failedToUninstall": "{{name}} अनइंस्टॉल नहीं हो सका"
+    },
+    "filterLibrary": {
+        "addFile": {
+            "explain": "VapourSynth प्लगइन (.dll), Python स्क्रिप्ट (.py), आर्काइव (.zip, .7z, .rar) या अपना फ़ोल्डर एक पैकेज के रूप में जोड़ें: उसे चुनें, या इस विंडो पर ड्रॉप करें। पहले उसकी जांच और टेस्ट-लोड होता है; फिर, लाइब्रेरी से इंस्टॉल करने की तरह, आप चुनते हैं कि उसके फ़ंक्शन कहां जाएं।",
+            "pick": "फ़ाइल चुनें...",
+            "pickFolder": "फ़ोल्डर जोड़ें...",
+            "pickFolderTitle": "फ़ोल्डर को एक पैकेज के रूप में जोड़ें",
+            "pickTitle": "प्लगइन, स्क्रिप्ट या आर्काइव जोड़ें",
+            "refused": "प्लगइन (.dll), स्क्रिप्ट (.py), आर्काइव या फ़ोल्डर नहीं है: {{files}}",
+            "types": {
+                "all": "प्लगइन, स्क्रिप्ट और आर्काइव",
+                "archive": "आर्काइव",
+                "plugin": "VapourSynth प्लगइन",
+                "script": "Python स्क्रिप्ट"
+            }
+        },
+        "backend": {
+            "starting": "बैकएंड शुरू हो रहा है। तैयार होने पर कैटलॉग लोड होगा।",
+            "waiting": "बैकएंड की प्रतीक्षा हो रही है..."
+        },
+        "card": {
+            "cannotRun": "चल नहीं सकता",
+            "install": "इंस्टॉल करें",
+            "installed": "इंस्टॉल किया हुआ",
+            "modified": "इंस्टॉल किया हुआ (बदला गया)",
+            "provided": "शामिल",
+            "update": "अपडेट करें",
+            "versions": "{{installed}} इंस्टॉल किया हुआ, {{latest}} उपलब्ध"
+        },
+        "details": {
+            "category": "श्रेणी",
+            "favourite": "पसंदीदा",
+            "goesTo": "यहां जाएगा",
+            "goesToLater": "डाउनलोड के बाद आप नोड चुनते हैं।",
+            "goesToSuggested": "{{node}} (सुझाया गया; डाउनलोड के बाद आप चुनते हैं)",
+            "loading": "कैटलॉग लोड हो रहा है।",
+            "needs": "ज़रूरत",
+            "needsNothing": "और कुछ नहीं",
+            "noCatalog": "कैटलॉग लोड नहीं हो सका।",
+            "none": "कोई फ़िल्टर मेल नहीं खाता।",
+            "version": "संस्करण",
+            "website": "वेबसाइट खोलें",
+            "websiteFailed": "{{url}} नहीं खोला जा सका (त्रुटि {{code}})।"
+        },
+        "errors": {
+            "already_provided": "chaiNNer-C में यह प्लगइन पहले से शामिल है।",
+            "bad_layout": "नोड लेआउट फ़ाइल पढ़ी नहीं जा सकती।",
+            "bad_record": "इंस्टॉल किए गए फ़िल्टर का रिकॉर्ड क्षतिग्रस्त है।",
+            "bad_reply": "बैकएंड का उत्तर पढ़ा नहीं जा सका।",
+            "busy": "फ़िल्टर लाइब्रेरी का कोई दूसरा कार्य चल रहा है। उसके खत्म होने तक प्रतीक्षा करें।",
+            "busy_recovery": "एक अधूरा इंस्टॉल वापस किया जा रहा है। उसे पूरा करने के लिए chaiNNer-C को फिर से शुरू करें।",
+            "busy_run": "एक चेन चल रही है। उसे रोकें या खत्म होने तक प्रतीक्षा करें, फिर दोबारा कोशिश करें।",
+            "cancelled": "इंस्टॉल रद्द कर दिया गया।",
+            "download_failed": "डाउनलोड विफल रहा।",
+            "extract_failed": "डाउनलोड को खोला नहीं जा सका।",
+            "forbidden": "फ़िल्टर लाइब्रेरी ने अनुरोध अस्वीकार कर दिया: वह chaiNNer-C से नहीं आया था।",
+            "hash_mismatch": "डाउनलोड कैटलॉग के चेकसम से मेल नहीं खाता, इसलिए इंस्टॉल नहीं किया गया।",
+            "in_use": "एक फ़ाइल किसी अन्य प्रोग्राम द्वारा उपयोग में है। पूर्वावलोकन बंद करें और दोबारा कोशिश करें।",
+            "load_failed": "VapourSynth प्लगइन लोड नहीं कर सका।",
+            "name_taken": "इस नाम का नोड पहले से मौजूद है।",
+            "notReady": "बैकएंड तैयार नहीं है, या कोई दूसरा कार्य चल रहा है।",
+            "stale_layout": "इस बीच नोड लेआउट बदल गया। लाइब्रेरी को फिर से खोलें और यह चरण दोहराएं।",
+            "transport": "बैकएंड तक पहुंचा नहीं जा सका।",
+            "unknown": "बैकएंड ने एक त्रुटि बताई।",
+            "unsupported": "यह पैकेज इस VapourSynth के साथ नहीं चल सकता।"
+        },
+        "job": {
+            "cancel": "रद्द किया जा रहा है...",
+            "catalog": "कैटलॉग लोड हो रहा है...",
+            "commit": "इंस्टॉल हो रहा है; नोड सूची फिर से लोड होगी...",
+            "discard": "डाउनलोड हटाया जा रहा है...",
+            "layout": "नोड लेआउट लोड हो रहा है...",
+            "remove": "हटाया जा रहा है...",
+            "setLayout": "नोड लेआउट सहेजा जा रहा है...",
+            "stage": "डाउनलोड, जांच और टेस्ट-लोड हो रहा है...",
+            "update": "अपडेट डाउनलोड, जांच और टेस्ट-लोड हो रहा है..."
+        },
+        "manage": {
+            "chainUses": "खुली चेन {{functions}} का उपयोग करती है: सहेजने के बाद उन नोड्स की जांच करें।",
+            "confirmDelete": "नोड {{name}} हटाएं?",
+            "confirmDeleteEntries": "नोड {{name}} हटाएं? उसकी प्रविष्टियां ({{others}}) उन नोड्स में लौट जाएंगी जिनमें chaiNNer-C उन्हें देता है।",
+            "confirmHide": "खुली चेन {{name}} का उपयोग करती है। छिपाने पर वह नोड की Method सूची में नहीं दिखेगा।",
+            "confirmMove": "खुली चेन {{name}} का उपयोग करती है। ले जाने के बाद उसका नोड इसे नहीं देगा।",
+            "confirmRemove": "फ़िल्टर पैकेज {{name}} हटाएं?",
+            "confirmRemoveOthers": "फ़िल्टर पैकेज {{name}} हटाएं? ये प्रविष्टियां भी उसके साथ हट जाएंगी: {{others}}।",
+            "continue": "जारी रखें",
+            "create": "बनाएं",
+            "deleteNode": "नोड हटाएं",
+            "fromPackage": "{{package}} से",
+            "hidden": "छिपा हुआ",
+            "hide": "छिपाएं",
+            "loading": "नोड लेआउट लोड हो रहा है।",
+            "moveTo": "यहां ले जाएं...",
+            "newNode": "नया नोड",
+            "newNodeName": "नए नोड का नाम:",
+            "removeFilter": "फ़िल्टर हटाएं",
+            "rename": "नाम बदलें",
+            "renameEntry": "प्रविष्टि का नाम बदलें",
+            "renameEntryName": "नोड की Method सूची में नाम (खाली: डिफ़ॉल्ट):",
+            "renameNode": "नोड का नाम बदलें",
+            "renameNodeName": "नोड का नया नाम:",
+            "saved": "सहेजा गया। नोड सूची फिर से लोड कर दी गई है।",
+            "search": "नाम या फ़ंक्शन आईडी से प्रविष्टियां खोजें",
+            "searchResults": "मेल खाती प्रविष्टियां",
+            "show": "दिखाएं",
+            "toAnyFunction": "फ़िल्टर Any Function में",
+            "yours": "आपका"
+        },
+        "nodeSearch": {
+            "addFilter": "फ़िल्टर जोड़ें...",
+            "available": "इंस्टॉल करने के लिए उपलब्ध"
+        },
+        "place": {
+            "done": "इंस्टॉल हो गया: {{packages}}।",
+            "hide": "छिपाएं",
+            "install": "इंस्टॉल करें",
+            "keepsPlace": "पहले से रखा गया है: इसका नोड, नाम और दृश्यता बनी रहती है।",
+            "needsName": "अक्षर या अंक वाला नाम दर्ज करें।",
+            "newNode": "नया नोड...",
+            "newNodeName": "नए नोड का नाम",
+            "reserved": "इस नाम का एक अंतर्निहित नोड है।",
+            "summary": "{{packages}}: {{count}} फ़ंक्शन मिले",
+            "taken": "इस नाम का दूसरा नोड मौजूद है।",
+            "title": "इसे कहां जाना चाहिए?"
+        },
+        "reasons": {
+            "api3": "पुराने VapourSynth के लिए बना है",
+            "api_too_new": "नए VapourSynth के लिए बना है",
+            "crashed": "लोड करते समय क्रैश हो गया",
+            "no_build": "इस सिस्टम के लिए कोई बिल्ड नहीं",
+            "no_plugin": "इसमें कोई प्लगइन नहीं है",
+            "not_a_plugin": "VapourSynth प्लगइन नहीं है",
+            "other": "यहां नहीं चल सकता ({{reason}})",
+            "provided": "chaiNNer-C में पहले से शामिल",
+            "timeout": "इसे लोड करने में बहुत देर लगी",
+            "unknown": "इस VapourSynth के साथ नहीं चल सकता"
+        },
+        "remove": {
+            "button": "हटाएं",
+            "confirm": "हटाएं",
+            "done": "हटा दिया गया: {{packages}}।",
+            "neededBy": "हटाया नहीं जा सकता",
+            "neededByText": "{{packages}} को इसकी ज़रूरत है। पहले उन्हें हटाएं।",
+            "question": "{{packages}} हटाएं? इसके नोड्स के फ़ंक्शन चले जाएंगे, और जो चेन उनका उपयोग करती है उसमें वे लापता दिखेंगे।",
+            "unusedDependencies": "जिनकी ज़रूरत केवल इसे थी उन्हें भी हटाएं: {{packages}}"
+        },
+        "retry": "फिर कोशिश करें",
+        "search": "नाम, श्रेणी या काम के आधार पर खोजें",
+        "shelves": {
+            "all": "सभी",
+            "favourites": "पसंदीदा",
+            "installed": "इंस्टॉल किए हुए",
+            "recent": "हाल के",
+            "uncategorised": "अन्य"
+        },
+        "stage": {
+            "error": "ध्यान देना ज़रूरी",
+            "leftOut": "जो फ़ंक्शन कोई क्लिप नहीं लौटाते उन्हें छोड़ दिया जाता है",
+            "missingRequirement": "{{requirement}} की ज़रूरत है, जो इंस्टॉल नहीं है"
+        },
+        "title": "फ़िल्टर लाइब्रेरी",
+        "views": {
+            "addFile": "फ़ाइल जोड़ें",
+            "library": "लाइब्रेरी",
+            "manage": "प्रबंधित करें"
         }
     },
     "note": {
@@ -305,7 +560,8 @@
         "eta": "अनुमानित समय:",
         "outdated": "पुराना",
         "paused": "रुका हुआ",
-        "finished": "पूर्ण"
+        "finished": "पूर्ण",
+        "onlyOneFile": "{{label}} केवल एक फ़ाइल स्वीकार करता है।"
     },
     "color": {
         "resetToOld": "पुराने रंग पर रीसेट करें",
@@ -340,8 +596,10 @@
         "unlock": "अनलॉक करें",
         "lock": "लॉक करें",
         "refreshPreview": "पूर्वावलोकन ताज़ा करें",
+        "previewClip": "पूर्वावलोकन",
         "delete": "हटाएं",
-        "openDocumentation": "दस्तावेज़ीकरण खोलें"
+        "openDocumentation": "दस्तावेज़ीकरण खोलें",
+        "clear": "साफ़ करें"
     },
     "nodesMenu": {
         "copy": "कॉपी करें",
@@ -377,7 +635,9 @@
             "typeIs": "<name>{{name}}</name> {{type}} है।",
             "typeIsNot": "<name>{{name}}</name> {{type}} नहीं है।",
             "typeIsOfType": "<name>{{name}}</name> <type/> प्रकार का है।",
-            "typeIsNotOfType": "<name>{{name}}</name> <type/> प्रकार का नहीं है।"
+            "typeIsNotOfType": "<name>{{name}}</name> <type/> प्रकार का नहीं है।",
+            "iteratedBy": "<name>{{name}}</name> को <name>{{source}}</name> द्वारा दोहराया जाता है।",
+            "notIteratedBy": "<name>{{name}}</name> को <name>{{source}}</name> द्वारा नहीं दोहराया जाता।"
         },
         "nodeDocs": {
             "optional": "वैकल्पिक",
@@ -397,5 +657,60 @@
         "nodesList": {
             "noNodesFound": "कोई नोड नहीं मिला"
         }
+    },
+    "backendFailure": {
+        "unexpectedErrorTitle": "अप्रत्याशित त्रुटि",
+        "unexpectedError": "Python बैकएंड में एक अप्रत्याशित त्रुटि हुई। chaiNNer अब बंद हो जाएगा। त्रुटि: {{error}}",
+        "exitCode": "एग्ज़िट कोड {{code}}",
+        "signal": "सिग्नल {{signal}}",
+        "lastOutput": "इसका आखिरी आउटपुट:",
+        "unableToStart": "बैकएंड शुरू नहीं हो सका",
+        "stoppedWhileStarting": "chaiNNer के शुरू होते समय Python बैकएंड रुक गया ({{status}})। chaiNNer अब बंद हो जाएगा।",
+        "fullLog": "पूरा लॉग {{folder}} में है।"
+    },
+    "menu": {
+        "developmentBuild": "(डेवलपमेंट बिल्ड)",
+        "checkForUpdates": "अपडेट जांचें...",
+        "file": "फ़ाइल",
+        "new": "नया",
+        "open": "खोलें...",
+        "openRecent": "हाल की फ़ाइलें खोलें",
+        "noRecentEntries": "कोई प्रविष्टि नहीं",
+        "clearRecent": "हाल में खोली गई सूची साफ़ करें",
+        "save": "सहेजें",
+        "saveAs": "इस रूप में सहेजें...",
+        "exportForSharing": "साझा करने के लिए निर्यात करें",
+        "exportViewportPng": "व्यूपोर्ट को PNG के रूप में निर्यात करें",
+        "exportViewportClipboard": "व्यूपोर्ट को क्लिपबोर्ड में निर्यात करें",
+        "filterLibrary": "फ़िल्टर लाइब्रेरी...",
+        "exit": "बाहर निकलें",
+        "edit": "संपादित करें",
+        "undo": "पूर्ववत करें",
+        "redo": "फिर से करें",
+        "cut": "कट करें",
+        "duplicateWithConnections": "कनेक्शन सहित डुप्लिकेट करें",
+        "formatChain": "चेन को व्यवस्थित करें",
+        "view": "दृश्य",
+        "reload": "फिर से लोड करें",
+        "forceReload": "ज़बरदस्ती फिर से लोड करें",
+        "actualSize": "वास्तविक आकार",
+        "zoomIn": "ज़ूम इन",
+        "zoomOut": "ज़ूम आउट",
+        "toggleFullScreen": "फ़ुल स्क्रीन टॉगल करें",
+        "help": "सहायता",
+        "openHomepage": "chaiNNer का होमपेज खोलें",
+        "openGitHub": "chaiNNer का GitHub पेज खोलें",
+        "joinDiscord": "chaiNNer के Discord सर्वर से जुड़ें",
+        "about": "chaiNNer के बारे में",
+        "releaseNotes": "रिलीज़ नोट्स",
+        "collectSystemInformation": "सिस्टम की जानकारी इकट्ठा करें",
+        "reportIssue": "बग या फ़ीचर अनुरोध की रिपोर्ट करें",
+        "previewFitImage": "छवि को फ़िट करें",
+        "previewActualPixels": "वास्तविक पिक्सेल (1:1)",
+        "previewCycleBackdrop": "बैकड्रॉप बदलें",
+        "previewAutoFollow": "आउटपुट को अपने आप फ़ॉलो करें",
+        "previewOutput": "आउटपुट #{{id}}",
+        "previewClear": "पूर्वावलोकन साफ़ करें",
+        "previewHide": "पूर्वावलोकन पैनल छिपाएं"
     }
 }

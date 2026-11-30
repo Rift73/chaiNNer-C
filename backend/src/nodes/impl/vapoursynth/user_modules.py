@@ -32,9 +32,10 @@ PIP_TIMEOUT = 900
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def pip_command() -> list[str]:
-    """chaiNNer's own pip, as the dependency manager runs it."""
-    return [sys.executable, "-m", "chainner_pip"]
+def pip_command(python: Path | None = None) -> list[str]:
+    """chaiNNer's own pip, as the dependency manager runs it, of `python` (default:
+    this Python)."""
+    return [str(python or sys.executable), "-m", "chainner_pip"]
 
 
 def requirement_met(requirement: str) -> bool:
