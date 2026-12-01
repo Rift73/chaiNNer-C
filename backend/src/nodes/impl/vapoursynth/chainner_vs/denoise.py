@@ -35,3 +35,14 @@ def bm3d(clip: Any, /, **kwargs: Any) -> Any:
         return vsdenoise.bm3d(clip, **kwargs)
     denoised = vsdenoise.bm3d(vstools.depth(clip, 32), **kwargs)
     return vstools.depth(denoised, clip)
+
+
+def degrain_median(clip: Any, /, **kwargs: Any) -> Any:
+    """zsmooth's DegrainMedian on any clip. On 32-bit float gray the plugin crashes its
+    process (zsmooth 0.20), so such a clip goes through as the first plane of a
+    YUV444PS clip of three copies of it, which it takes; every other clip as it is."""
+    if clip.format.id != vs.GRAYS:
+        return vs.core.zsmooth.DegrainMedian(clip, **kwargs)
+    planes = vs.core.std.ShufflePlanes([clip, clip, clip], [0, 0, 0], vs.YUV)
+    degrained = vs.core.zsmooth.DegrainMedian(planes, **kwargs)
+    return degrained.std.ShufflePlanes(0, vs.GRAY)

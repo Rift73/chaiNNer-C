@@ -4,8 +4,11 @@ or vsview process; chaiNNer's worker never imports it."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from .deinterlace import detelecine
-from .denoise import bm3d
+from .denoise import bm3d, degrain_median
+from .glsl import glsl_shader, placebo_shader_class
 from .grain import poisson_grain
 from .images import NotFiniteError, image_clip, save_frame
 from .ranges import range_fix
@@ -15,7 +18,9 @@ from .upscale import upscale
 __all__ = [
     "NotFiniteError",
     "bm3d",
+    "degrain_median",
     "detelecine",
+    "glsl_shader",
     "image_clip",
     "poisson_grain",
     "range_fix",
@@ -23,3 +28,11 @@ __all__ = [
     "scale_by",
     "upscale",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    # The scale node's PlaceboShader subclasses vs-jetpack's, which only its scripts
+    # import.
+    if name == "PlaceboShader":
+        return placebo_shader_class()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

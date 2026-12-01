@@ -32,6 +32,7 @@ struct IDataObject;
 #include "platform/editor_modal_motion.hpp"
 #include "platform/editor_shell.hpp"
 #include "platform/editor_automation.hpp"
+#include "platform/editor_toasts.hpp"
 #include "platform/format_chain_worker.hpp"
 #include "platform/inline_node_editor.hpp"
 #include "platform/inline_popup.hpp"
@@ -1009,7 +1010,6 @@ private:
     void track_staged_catalog_document();
     bool check_live_catalog_revalidation();
     // A Warning (the backend's, during a run) stays until its close button is used.
-    enum class EditorToastKind { OpenInformation, Error, Warning, ExecutionRunning, ExecutionPaused };
     struct EditorToast {
         struct Reflow {
             float from_stack_offset;

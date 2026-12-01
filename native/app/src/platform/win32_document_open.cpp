@@ -143,7 +143,7 @@ void Win32App::observe_authored_graph_change() {
 
 void Win32App::show_editor_toast(std::string message, EditorToastKind kind, std::string title) {
     if (message.empty() || !hwnd_ || destroy_window_called_ || closing_for_render_release_
-        || fatal_exit_pending_ || exiting_message_loop_) return;
+        || fatal_exit_pending_ || exiting_message_loop_ || repeats_shown_warning(editor_toasts_, kind, message)) return;
     const auto now = Clock::now();
     const auto id = next_editor_toast_id_++;
     const auto deadline = kind == EditorToastKind::Warning ? std::nullopt : std::optional{now + kToastDuration};

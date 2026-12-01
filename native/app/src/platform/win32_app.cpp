@@ -1136,7 +1136,9 @@ void Win32App::present_editor_alerts() {
         constexpr auto message = "Unable to transfer dragged item(s).";
         present_help_alert(ChakraAlertKind::Warning, {L"Warning", utf8_to_wide(message)}, message);
     }
-    if (has_pending_alert() && hwnd_) ::PostMessageW(hwnd_, WM_NULL, 0, 0);
+    // The count starts again once no alert is shown or waiting; an alert that arrived meanwhile continues it.
+    if (!has_pending_alert()) editor_alerts_shown_ = 0;
+    else if (hwnd_) ::PostMessageW(hwnd_, WM_NULL, 0, 0);
     force_present_ = true;
 }
 

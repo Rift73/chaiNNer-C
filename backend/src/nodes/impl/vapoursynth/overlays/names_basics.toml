@@ -327,6 +327,11 @@ label = "Colour match to a clip (vs_colorfix.average)"
 label = "Tone map HDR to SDR (Tonemap)"
 labels = { src_csp = "Input colour space (0-3)", dst_csp = "Output colour space (0-3)", dst_prim = "Output primaries", src_max = "Source peak (nits)", src_min = "Source black (nits)", dst_max = "Target peak (nits)", dst_min = "Target black (nits)", dynamic_peak_detection = "Measure scene peaks (0/1)", smoothing_period = "Peak smoothing (frames)", scene_threshold_low = "Scene cut, low", scene_threshold_high = "Scene cut, high", percentile = "Peak percentile", gamut_mapping = "Gamut mapping (0-9)", tone_mapping_function = "Tone curve (0-11)", tone_mapping_function_s = "Tone curve (by name)", tone_mapping_param = "Tone curve setting", metadata = "HDR metadata (0-4)", use_dovi = "Use Dolby Vision data (0/1)", dovi_el = "Dolby Vision layer clip", visualize_lut = "Draw the tone curve (0/1)", show_clipping = "Show clipping (0/1)", contrast_recovery = "Detail recovery", log_level = "Log level" }
 
+[method."placebo.Shader"]
+simple = ["shader", "shader_2", "shader_3", "options", "size", "width", "height"]
+images = true
+labels = { shader_2 = "Shader 2", shader_3 = "Shader 3", shader_4 = "Shader 4", shader_5 = "Shader 5", shader_6 = "Shader 6", shader_7 = "Shader 7", shader_8 = "Shader 8", options = "Shader options" }
+
 [method."std.Expr"]
 rank = 1
 label = "Formula per pixel (std.Expr)"

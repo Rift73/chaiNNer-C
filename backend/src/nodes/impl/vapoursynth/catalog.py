@@ -99,6 +99,68 @@ _TEXT_KEYS = frozenset({"help", "docs", "init_docs", "choices"})
 BRIDGED = {
     "vsdeband.Grainer.POISSON": "chainner_vs.poisson_grain",
     "vsdenoise.bm3d": "chainner_vs.bm3d",
+    "placebo.Shader": "chainner_vs.glsl_shader",
+    "zsmooth.DegrainMedian": "chainner_vs.degrain_median",
+}
+# Classes of a class group whose members are called through chaiNNer's subclass.
+BRIDGED_CLASSES = {"vsscale.PlaceboShader": "chainner_vs.PlaceboShader"}
+
+
+def _param_entries(
+    params: Sequence[tuple[str, str, str | None]],
+) -> list[dict[str, Any]]:
+    return [
+        {"name": n, "annotation": a, "default": d, "kind": "keyword"}
+        for n, a, d in params
+    ]
+
+
+_SHADER_FILES = (
+    ("shader", "SPathLike", None),
+    *((f"shader_{i}", "SPathLike | None", "None") for i in range(2, 9)),
+)
+# The parameters of a bridged function or class that differ from the scanned ones
+# (chainner_vs.glsl): replaced at every load, so a cached catalog needs no rescan.
+SIGNATURES: dict[str, dict[str, Any]] = {
+    "placebo.Shader": {
+        "kind": "function",
+        "params": _param_entries(
+            [
+                ("clip", "VideoNode", None),
+                *_SHADER_FILES,
+                ("options", "str | None", "None"),
+                (
+                    "size",
+                    "Literal['Automatic', '1x', '2x', '3x', '4x', 'Custom']",
+                    "'Automatic'",
+                ),
+                ("width", "int | None", "None"),
+                ("height", "int | None", "None"),
+                ("filter", "str", "'ewa_lanczos'"),
+                ("antiring", "float", "0.0"),
+                ("linearize", "bool", "True"),
+                ("sigmoidize", "bool", "True"),
+            ]
+        ),
+    },
+    **{
+        f"vsscale.PlaceboShader.{name}": {
+            "init_params": _param_entries(
+                [
+                    *_SHADER_FILES[:4],
+                    ("options", "str | None", "None"),
+                    (
+                        "kernel",
+                        "vskernels.abstract.base.KernelLike",
+                        "vskernels.Catrom",
+                    ),
+                    ("scaler", "vskernels.abstract.base.ScalerLike | None", "None"),
+                    ("shifter", "vskernels.abstract.base.KernelLike | None", "None"),
+                ]
+            )
+        }
+        for name in ("scale", "supersample")
+    },
 }
 
 
@@ -971,6 +1033,13 @@ def _class_group(
             k: {**shared[k], **own.get(k, {})} for k in _MERGED_KEYS if k in shared
         }
         member = _method(fn, {**shared, **own, **merged}, glossary)
+        qualified_cls = member.call.split("(", 1)[0]
+        if qualified_cls in BRIDGED_CLASSES:
+            member = replace(
+                member,
+                call=BRIDGED_CLASSES[qualified_cls] + member.call[len(qualified_cls) :],
+                import_line=BRIDGE_IMPORT,
+            )
         members.append(replace(member, label=cls, choice=cls))
     return _group(
         group_id, fns[0], members, table, (f"{_words(name)} ({module})", "Class")
@@ -1027,13 +1096,17 @@ def load_catalog(catalog: Path, overlays: Sequence[Path]) -> Catalog:
     promoted = _promoted(parsed)
     shipped = read_overlays([(p, d) for p, d in parsed if p.parent == SHIPPED_OVERLAYS])
     measured = _measured_methods(data.get("key") or {})
+    functions = [
+        {**fn, **SIGNATURES[fn["id"]]} if fn.get("id") in SIGNATURES else fn
+        for fn in data["functions"]
+    ]
     by_method: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for fn in data["functions"]:
+    for fn in functions:
         if fn.get("kind") == "bound":
             key = (fn["module"], fn["call"].rpartition(".")[2])
             by_method.setdefault(key, []).append(fn)
     methods: list[Method] = []
-    for fn in [*data["functions"], *CHAINNER_FUNCTIONS]:
+    for fn in [*functions, *CHAINNER_FUNCTIONS]:
         if fn.get("id") in HIDDEN_FUNCTIONS:
             continue
         try:

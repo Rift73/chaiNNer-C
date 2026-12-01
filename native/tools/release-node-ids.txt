@@ -48,6 +48,7 @@ chainner:image:generate_threshold
 chainner:image:get_bbox
 chainner:image:get_dims
 chainner:image:get_native_resolution
+chainner:image:glsl_shader
 chainner:image:high_pass
 chainner:image:hue_and_saturation
 chainner:image:image_convolve
