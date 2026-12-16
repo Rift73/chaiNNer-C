@@ -60,6 +60,11 @@ struct BuildStamp {
     bool packaged = false;
 };
 
+// How the app log names this build: "build <first 12 of the tree> of <date>" ("build made outside
+// git" when the tree or date is empty), then ", with uncommitted changes" and ", not a packaged
+// release" where they apply.
+std::string build_description(const BuildStamp& build);
+
 // Not packaged, built with uncommitted changes or outside git: no automatic update check.
 bool is_development_build(const BuildStamp& build);
 

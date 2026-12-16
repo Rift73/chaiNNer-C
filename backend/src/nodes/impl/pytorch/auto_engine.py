@@ -1,6 +1,6 @@
 """PyTorch Upscale Image's "Use TensorRT Engine" and, where MIGraphX runs, its "Use MIGraphX
-Program": a model that has an automatic recipe (FP16_ARCHS, DUAL, legacy DRFT) runs through
-a TensorRT engine, exported and built once through Convert To ONNX's and Build Engine's own
+Program": a model that has an automatic recipe (FP16_ARCHS, DUAL, legacy DRFT, FlashRelay)
+runs through a TensorRT engine, exported and built once through Convert To ONNX's and Build Engine's own
 paths, or a MIGraphX program through Convert To ONNX's and Build Program's. One flow
 (_engine_of, upscale_through_engine) on two routes (_TensorRT, _MIGraphX). What follows of
 an engine and the Engine Cache holds of a program and the Program Cache, except its size:
@@ -53,12 +53,15 @@ if TYPE_CHECKING:
 
 # The navi type of a model the setting applies to; a legacy DRFT cannot be told from
 # another DRFT by its type.
-ENGINE_MODEL_NAVI = f'PyTorchModel {{ arch: "DUAL" | "DRFT" | {FP16_ARCHS_NAVI} }}'
-# The architectures of FP16_ARCHS with no automatic program on MIGraphX, which keep
-# PyTorch there. WSR: its program would take DEFAULT_TILE tiles, which change its output
-# far from their seams (WHOLE_IMAGE_TILE), and Build Program would quantize its FP32
-# upsampling to FP16; not checked on AMD GPUs.
-NO_PROGRAM_ARCHS = frozenset({"WSR"})
+ENGINE_MODEL_NAVI = (
+    f'PyTorchModel {{ arch: "DUAL" | "DRFT" | "FlashRelay" | {FP16_ARCHS_NAVI} }}'
+)
+# The architectures with an automatic engine and no automatic program on MIGraphX, which
+# keep PyTorch there. WSR: its program would take DEFAULT_TILE tiles, which change its
+# output far from their seams (WHOLE_IMAGE_TILE), and Build Program would quantize its
+# FP32 upsampling to FP16; not checked on AMD GPUs. FlashRelay: its ONNX holds its
+# converter's TensorRT plugins, which MIGraphX does not run.
+NO_PROGRAM_ARCHS = frozenset({"WSR", "FlashRelay"})
 PROGRAM_MODEL_NAVI = "PyTorchModel {{ arch: {} }}".format(
     " | ".join(
         f'"{arch}"'
@@ -103,25 +106,39 @@ DEFAULT_TILE = 512
 # to 1920 or 2048 px fails to run its DFTs at widths from 832 px (cuFFT: no workspace).
 # WSR's context gates and attention read past the tiles' overlap: a 2x WSR Compact in
 # 512 px tiles read RMSE 8.4e-3 against the whole frame (0.17 at worst). It takes a
-# 1920x1080 frame whole, as DUAL does. Those of WHOLE_IMAGE_ONLY (upscale/whole_image.py)
+# 1920x1080 frame whole, as DUAL does. A FlashRelay engine up to 1920 px takes a
+# 1920x1080 image whole as well, with no overlap run twice (whether its tiles change its
+# output was not measured); its optimum stays at FLASHRELAY_OPT, the size its converter's
+# examples build for. Those of WHOLE_IMAGE_ONLY (upscale/whole_image.py)
 # take whole images or none: for a Tile Size with no number, an image larger than the
 # whole-image engine, or a GPU with less than its WHOLE_IMAGE_MEMORY, runs on PyTorch,
 # never through the engine in tiles. The others tile within it.
-WHOLE_IMAGE_TILE = {"DAT": 1408, "HAT": 1408, "DUAL": 1920, "FIGSR": 1408, "WSR": 1920}
+WHOLE_IMAGE_TILE = {
+    "DAT": 1408,
+    "HAT": 1408,
+    "DUAL": 1920,
+    "FIGSR": 1408,
+    "WSR": 1920,
+    "FlashRelay": 1920,
+}
+FLASHRELAY_OPT = 576
 # The GPU memory, per architecture of WHOLE_IMAGE_TILE, from which its engine takes whole
 # images: DAT's measurement for DAT, HAT, DUAL and FIGSR. WSR's whole-frame engines
 # reported this device memory at their profile's largest size, 1920x1920 (TensorRT's
 # device_memory_size_v2; 952 and 1997 MiB at 1920x1080): 1688 MiB for a trained 2x
 # Compact, WSR_WHOLE_ENGINE_MIB for a 4x Default (Halo), the larger, taken with
 # rsr_window's margin (20 % and 256 MiB), 4.4 GiB: a card of 6 GB or more takes WSR's
-# 1920x1080 frames whole, as PyTorch does.
+# 1920x1080 frames whole, as PyTorch does. FlashRelay's engine up to 1920 px reported
+# FLASHRELAY_WHOLE_ENGINE_MIB (a trained 2x model), taken with the same margin, 5.1 GiB.
 WSR_WHOLE_ENGINE_MIB = 3544
+FLASHRELAY_WHOLE_ENGINE_MIB = 4128
 WHOLE_IMAGE_MEMORY = {
     "DAT": 15 * 1024**3,
     "HAT": 15 * 1024**3,
     "DUAL": 15 * 1024**3,
     "FIGSR": 15 * 1024**3,
     "WSR": int(WSR_WHOLE_ENGINE_MIB * 1.20 + 256) * 2**20,
+    "FlashRelay": int(FLASHRELAY_WHOLE_ENGINE_MIB * 1.20 + 256) * 2**20,
 }
 DUAL_WHOLE_IMAGE_CHANNELS = 128
 # The largest size an architecture's engine takes, whatever the Tile Size. RGT's attention
@@ -131,7 +148,8 @@ LARGEST_TILE = {"RGT": 256}
 OPSET = 20
 
 _HERE = Path(__file__).parent
-# The code an engine's export and build run, besides DUAL's and DRFT's plugins. Every
+# The code an engine's export and build run, besides DUAL's, DRFT's and FlashRelay's
+# plugins and FlashRelay's vendored converter (build_cache's plugin identities). Every
 # step of the export, by its name, also one added later.
 _RECIPE_SOURCES = (
     *sorted(_HERE.glob("*_export.py")),
@@ -143,6 +161,8 @@ _RECIPE_SOURCES = (
     _HERE.parent / "tensorrt" / "drft_export.py",
     _HERE.parent / "tensorrt" / "dual.py",
     _HERE.parent / "tensorrt" / "engine_builder.py",
+    _HERE.parent / "tensorrt" / "flashrelay.py",
+    _HERE.parent / "tensorrt" / "flashrelay_export_worker.py",
     _HERE.parent / "tensorrt" / "group_norm.py",
     _HERE.parents[2] / "packages/chaiNNer_pytorch/pytorch/utility/convert_to_onnx.py",
     _HERE.parents[2] / "packages/chaiNNer_tensorrt/tensorrt/utility/build_engine.py",
@@ -181,6 +201,8 @@ def _recipe(model: ImageModelDescriptor) -> str | None:
         return "fp16"
     if model.architecture.id == "DUAL":
         return "dual"
+    if model.architecture.id == "FlashRelay":
+        return "flashrelay"
     if model.architecture.name == "DRFT":
         from ..tensorrt import drft_export
 
@@ -346,6 +368,7 @@ def _engine_key(
     plugins = {
         "dual": build_cache.dual_plugin_identity,
         "drft": build_cache.drft_plugin_identity,
+        "flashrelay": build_cache.flashrelay_plugin_identity,
     }.get(recipe)
     digest = hashlib.sha256(weights_digest(model))
     digest.update(
@@ -410,7 +433,7 @@ def _build(
     )
 
     from ..onnx.load import load_onnx_model
-    from ..tensorrt import drft_export
+    from ..tensorrt import drft_export, flashrelay
 
     onnx_model = convert_to_onnx_node(
         context,
@@ -431,10 +454,19 @@ def _build(
     # 1216x896 1035 ms either way, at 256x256 41.3 ms against 44.7 with the optimum at
     # 1216). DUAL's keeps it at its largest: with the optimum at 512 px, a DUAL Light up
     # to 1920 px has a tactic that asks more than the build's 8 GiB workspace, and fails.
-    opt = DEFAULT_TILE if whole and recipe == "fp16" else tile
+    # FlashRelay's keeps it at FLASHRELAY_OPT.
+    opt = tile
+    if whole and recipe == "fp16":
+        opt = DEFAULT_TILE
+    elif whole and recipe == "flashrelay":
+        opt = FLASHRELAY_OPT
     low = MIN_SIZE
     if recipe == "drft":
         low = drft_export.min_size(model.model.window_size)
+    elif recipe == "flashrelay":
+        # Its input names its converter's alignment, of which MIN_SIZE is a multiple.
+        tile = -(-tile // flashrelay.ALIGNMENT) * flashrelay.ALIGNMENT
+        opt = -(-opt // flashrelay.ALIGNMENT) * flashrelay.ALIGNMENT
     elif recipe == "fp16":
         req = model.size_requirements
         onnx_model = load_onnx_model(
@@ -744,6 +776,19 @@ def _engine_of(
         reason = no_engine_here(device)
         if reason is not None:
             return _no_engine(context, model, where, reason)
+        if recipe == "flashrelay" and route is not _MIGraphX:
+            from ..tensorrt import flashrelay
+
+            # Known before exporting: Build Engine refuses without the plugins.
+            reason = flashrelay.load_plugins()
+            if reason is not None:
+                return _no_engine(
+                    context,
+                    model,
+                    where,
+                    "the FlashRelay TensorRT library cannot be loaded on this system"
+                    f" ({reason}).",
+                )
         name = model.architecture.name
         if name in WHOLE_IMAGE_ONLY and tile_size <= 0 and not whole:
             # A number for the Tile Size tiles on PyTorch as well; Auto would not.

@@ -4,6 +4,7 @@
 #include "core/connection_types.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -50,6 +51,58 @@ std::optional<double> numeric_output(const JsonValue& types, int id) {
         ? expr->find("value") : expr;
     if (!value || !value->is_number() || !std::isfinite(value->as_number())) return std::nullopt;
     return value->as_number();
+}
+
+// The frame starts of "frameMs": the milliseconds from each frame's start to the next one's joined by commas, a run
+// of k equal steps d written d*k. None unless it gives exactly frame_count starts; it stops at the first step past
+// frame_count, and allocates by what it has read, never by frame_count.
+std::shared_ptr<const std::vector<int64_t>> parse_frame_ms(std::string_view text, int64_t frame_count) {
+    std::vector<std::pair<int64_t, int64_t>> runs;
+    int64_t starts_read = 1;
+    const char* at = text.data();
+    const char* const end = at + text.size();
+    while (at != end) {
+        int64_t step = 0;
+        int64_t count = 1;
+        auto read = std::from_chars(at, end, step);
+        if (read.ec != std::errc{} || step < 0) return nullptr;
+        if (read.ptr != end && *read.ptr == '*') {
+            read = std::from_chars(read.ptr + 1, end, count);
+            if (read.ec != std::errc{} || count < 1) return nullptr;
+        }
+        if (count > frame_count - starts_read) return nullptr;
+        starts_read += count;
+        runs.emplace_back(step, count);
+        at = read.ptr;
+        if (at != end && (*at != ',' || ++at == end)) return nullptr;
+    }
+    if (starts_read != frame_count) return nullptr;
+    auto starts = std::make_shared<std::vector<int64_t>>();
+    starts->reserve(static_cast<size_t>(starts_read));
+    starts->push_back(0);
+    for (const auto& [step, count] : runs) {
+        for (int64_t i = 0; i < count; ++i) starts->push_back(starts->back() + step);
+    }
+    return starts;
+}
+
+// The FPS output's frame starts: its data's "frameTimes" key, with "frameMs" the first time a run sends them.
+std::shared_ptr<const std::vector<int64_t>> frame_ms_table(const JsonValue& broadcast, int fps_output,
+                                                           int64_t frame_count, SeekFrameTimes& known) {
+    const auto* data = broadcast.find("data");
+    const auto* fps = data && data->is_object() ? data->find(std::to_string(fps_output)) : nullptr;
+    const auto* key = fps && fps->is_object() ? fps->find("frameTimes") : nullptr;
+    if (!key || !key->is_string()) {
+        known = {};
+        return nullptr;
+    }
+    if (const auto* steps = fps->find("frameMs")) {
+        known = {key->as_string(), steps->is_string() ? parse_frame_ms(steps->as_string(), frame_count) : nullptr};
+    } else if (known.key != key->as_string()) {
+        return nullptr;
+    }
+    const bool fits = known.frame_ms && static_cast<int64_t>(known.frame_ms->size()) == frame_count;
+    return fits ? known.frame_ms : nullptr;
 }
 
 } // namespace
@@ -270,13 +323,47 @@ std::vector<ConnectedPreviewInput> connected_preview_inputs(
     return result;
 }
 
-std::optional<SeekVideo> read_seek_video(const JsonValue& broadcast, int count_output, int fps_output) {
+std::optional<SeekVideo> read_seek_video(const JsonValue& broadcast, int count_output, int fps_output,
+                                         SeekFrameTimes& known) {
     const auto* types = broadcast.find("types");
     if (!types || !types->is_object()) return std::nullopt;
     const auto count = numeric_output(*types, count_output);
     const auto fps = numeric_output(*types, fps_output);
     if (!count || !fps || *count < 1.0 || *fps < 0.0) return std::nullopt;
-    return SeekVideo{round_seek_frame(*count), *fps};
+    SeekVideo video{round_seek_frame(*count), *fps};
+    video.frame_ms = frame_ms_table(broadcast, fps_output, video.frame_count, known);
+    return video;
+}
+
+bool SeekVideo::operator==(const SeekVideo& other) const noexcept {
+    const bool same_times = frame_ms == other.frame_ms
+        || (frame_ms && other.frame_ms && *frame_ms == *other.frame_ms);
+    return frame_count == other.frame_count && fps == other.fps && source_file == other.source_file && same_times;
+}
+
+std::optional<int64_t> seek_frame_ms(const SeekVideo& video, int64_t frame) noexcept {
+    if (video.frame_ms) {
+        return (*video.frame_ms)[static_cast<size_t>(std::clamp(frame, int64_t{0}, video.frame_count - 1))];
+    }
+    if (!(video.fps > 0.0)) return std::nullopt;
+    const double time_ms = std::round(static_cast<double>(frame) / video.fps * 1000.0);
+    if (!std::isfinite(time_ms) || time_ms >= static_cast<double>(std::numeric_limits<int64_t>::max())) {
+        return std::nullopt;
+    }
+    return static_cast<int64_t>(time_ms);
+}
+
+int64_t seek_second_step(const SeekVideo& video, int64_t frame, bool forward) noexcept {
+    if (!video.frame_ms) {
+        const int64_t skip = std::max(int64_t{1}, round_seek_frame(video.fps));
+        return forward ? frame + skip : frame - skip;
+    }
+    const auto& starts = *video.frame_ms;
+    const int64_t current = std::clamp(frame, int64_t{0}, video.frame_count - 1);
+    const int64_t target = starts[static_cast<size_t>(current)] + (forward ? 1000 : -1000);
+    // The frame on screen at the target time: the last one that starts at or before it.
+    const int64_t shown = std::upper_bound(starts.begin(), starts.end(), target) - starts.begin() - 1;
+    return forward ? std::max(shown, current + 1) : std::min(shown, current - 1);
 }
 
 int64_t clamp_seek_frame(int64_t frame, const std::optional<SeekVideo>& video) noexcept {
@@ -291,11 +378,10 @@ int64_t round_seek_frame(double frame) noexcept {
     return static_cast<int64_t>(std::round(std::clamp(frame, 0.0, last_exact_frame)));
 }
 
-std::string format_seek_timecode(int64_t frame, double fps) {
-    if (!(fps > 0.0)) return {};
-    const double time_ms = std::round(static_cast<double>(frame) / fps * 1000.0);
-    if (!std::isfinite(time_ms) || time_ms >= static_cast<double>(std::numeric_limits<int64_t>::max())) return {};
-    const auto ms = static_cast<int64_t>(time_ms);
+std::string format_seek_timecode(int64_t frame, const SeekVideo& video) {
+    const auto time_ms = seek_frame_ms(video, frame);
+    if (!time_ms) return {};
+    const int64_t ms = *time_ms;
     char buffer[48];
     std::snprintf(buffer, sizeof(buffer), "%lld:%02lld:%02lld.%03lld",
         static_cast<long long>(ms / 3'600'000), static_cast<long long>(ms / 60'000 % 60),

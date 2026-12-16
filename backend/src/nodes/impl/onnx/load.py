@@ -13,7 +13,7 @@ from sanic.log import logger
 from api import NodeContext
 
 from ..native_graph import graph
-from ..tensorrt import drft
+from ..tensorrt import drft, flashrelay
 from ..tensorrt.dual import export_manifest
 from . import rdual_bundle
 from .autocast import mixed_precision
@@ -52,6 +52,9 @@ class ModelFacts:
     # The exporter's manifest of a legacy DRFT ONNX from Convert To ONNX; None for any
     # other
     drft_manifest: dict[str, Any] | None = None
+    # The converter's manifest of a FlashRelay ONNX from Convert To ONNX; None for any
+    # other
+    flashrelay_manifest: dict[str, Any] | None = None
     # The PyTorch model's size requirement, which Convert To ONNX records; None for any
     # other
     size_req: SizeReq | None = None
@@ -78,6 +81,7 @@ def _facts_of(model: onnx.ModelProto) -> ModelFacts:
         supports_graph(model.graph),
         export_manifest(model),
         drft.export_manifest(model),
+        flashrelay.export_manifest(model),
         _recorded_size_req(model),
         _recorded_arch(model),
         find_frozen_grid(model),
@@ -181,24 +185,29 @@ def load_onnx_model(model_or_bytes: onnx.ModelProto | bytes) -> OnnxModel:
     parsed: list[ModelFacts] = []
 
     def fp_datatype(model: onnx.ModelProto) -> str:
-        """A DUAL or legacy DRFT ONNX from Convert To ONNX keeps its own mixed
-        precision (a BF16 or FP16 body, FP32 input and output), as does one an earlier version
+        """A DUAL, legacy DRFT or FlashRelay ONNX from Convert To ONNX keeps its own
+        mixed precision (a BF16 or FP16 body, FP32 input and output), as does one an earlier version
         made mixed with ModelOpt ("mixed-fp16" or "mixed-bf16"); any other model has one.
         Called once with the parsed model, it also keeps the model's facts."""
         facts = _facts_of(model)
         parsed.append(facts)
-        if facts.dual_manifest is not None or facts.drft_manifest is not None:
+        if (
+            facts.dual_manifest is not None
+            or facts.drft_manifest is not None
+            or facts.flashrelay_manifest is not None
+        ):
             return MIXED
         if facts.recorded is not None:
             return facts.recorded[1]
         return mixed_precision(model) or get_tensor_fp_datatype(model)
 
     def detect_size_req(infer: ModelShapeInference):
-        """Shape inference's size requirement, except for a legacy DRFT ONNX from
-        Convert To ONNX: ONNX's checker knows none of its TensorRT plugin ops, so every
-        size fails alike (no requirement, no scale) and would log its traceback."""
+        """Shape inference's size requirement, except for a legacy DRFT or a FlashRelay
+        ONNX from Convert To ONNX: ONNX's checker knows none of its TensorRT plugin ops,
+        so every size fails alike (no requirement, no scale) and would log its
+        traceback."""
         (facts,) = parsed
-        if facts.drft_manifest is not None:
+        if facts.drft_manifest is not None or facts.flashrelay_manifest is not None:
             return SizeReq(), None
         return _detect_size_req(infer)
 
@@ -220,4 +229,7 @@ def load_onnx_model(model_or_bytes: onnx.ModelProto | bytes) -> OnnxModel:
     _facts[loaded] = facts
     if facts.recorded is not None:
         loaded.info.arch = facts.recorded[0]
+    elif facts.flashrelay_manifest is not None:
+        # The converter records no chaiNNer-C architecture; its manifest names it.
+        loaded.info.arch = "FlashRelay"
     return loaded

@@ -1552,7 +1552,13 @@ def plan_tracked_repo_assets(
             raise BundleError(
                 f"Tracked backend/src unexpectedly contains cache file: {rel}"
             )
-        if PurePosixPath(rel).suffix.lower() in {".dll", ".pyd"}:
+        if rel in package_files.LINUX_ONLY_TRACKED:
+            # Only Linux loads it: the Windows package leaves it out
+            continue
+        if (
+            PurePosixPath(rel).suffix.lower() in {".dll", ".pyd"}
+            and rel not in package_files.WINDOWS_ONLY_TRACKED
+        ):
             raise BundleError(
                 f"Tracked backend/src unexpectedly contains native DLL/PYD: {rel}"
             )

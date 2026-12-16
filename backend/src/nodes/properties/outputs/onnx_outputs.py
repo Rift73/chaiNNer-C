@@ -30,6 +30,8 @@ class OnnxModelOutput(BaseOutput):
             tags.append(i.dtype)
         elif i.arch == "RDUAL":  # its flow part runs in FP16 (rdual_export.py)
             tags.append("mixed (BF16/FP16/FP32)")
+        elif i.arch == "FlashRelay":  # its converter's FP16 body
+            tags.append("mixed (FP16/FP32)")
         else:
             tags.append("mixed (BF16/FP32)")
 

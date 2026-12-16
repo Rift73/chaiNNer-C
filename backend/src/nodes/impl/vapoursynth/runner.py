@@ -59,8 +59,14 @@ VIEWER_PID = "vsview.pid"
 VIEWER_RELOAD_SECONDS = 120
 # The environment variables with which vsview (Qt) finds a window system on Linux.
 DISPLAY_VARIABLES = ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")
-# The frame properties clip_props reads: the colour ones and the field order.
-FRAME_PROPS = (*(prop for prop, _ in PROPS.values()), "_FieldBased")
+# The frame properties clip_props reads: the colour ones, the field order and the
+# duration.
+FRAME_PROPS = (
+    *(prop for prop, _ in PROPS.values()),
+    "_FieldBased",
+    "_DurationNum",
+    "_DurationDen",
+)
 
 _TRACEBACK_FILE = re.compile(r'^\s*File "(?P<file>.+)", line (?P<line>\d+), in ')
 # A plain hint added to a script error that contains the fragment (the wording of the
@@ -90,6 +96,10 @@ _ERROR_HINTS = (
 )
 _FPS = re.compile(r"^(\d+)/(\d+)")
 FRAME_WORKER_PY = Path(__file__).with_name("frame_worker.py")
+# The variable that names, for chainner_vs.record_durations in a vspipe, the file of
+# that evaluation's frame durations (chainner_vs/durations.py, which the worker does
+# not import, has the same name).
+DURATIONS_VARIABLE = "CHAINNER_VS_DURATIONS"
 
 
 @dataclass(frozen=True)
@@ -167,14 +177,27 @@ def script_error(
     return VSScriptError(message or f"{program} failed without a message.", node_id)
 
 
-def _run_vspipe(script: Path, args: list[str], context: NodeContext | None) -> str:
+def _child_env(durations: Path | None) -> dict[str, str]:
+    """vs_env, with the file of the evaluation's frame durations when it records them."""
+    env = vs_env()
+    if durations is not None:
+        env[DURATIONS_VARIABLE] = str(durations)
+    return env
+
+
+def _run_vspipe(
+    script: Path,
+    args: list[str],
+    context: NodeContext | None,
+    durations: Path | None = None,
+) -> str:
     # Files, not pipes: no output volume can block vspipe while Stop is polled (an
     # evaluation can index a long video for minutes; the host restarts a worker that
     # does not stop within seconds).
     with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
         with worker_child(
             [str(vspipe()), *args],
-            env=vs_env(),
+            env=_child_env(durations),
             stdin=subprocess.DEVNULL,
             stdout=stdout,
             stderr=stderr,
@@ -200,11 +223,14 @@ def _run_vspipe(script: Path, args: list[str], context: NodeContext | None) -> s
 
 
 def _video_output(
-    script: Path, output: int, context: NodeContext | None
+    script: Path,
+    output: int,
+    context: NodeContext | None,
+    durations: Path | None = None,
 ) -> tuple[ClipInfo, dict[str, str]]:
     """The clip info of an output and all of vspipe's fields for it."""
     # --info evaluates the script and lists every output, whatever --outputindex says.
-    text = _run_vspipe(script, ["--info", str(script), "-"], context)
+    text = _run_vspipe(script, ["--info", str(script), "-"], context, durations)
     for block in text.replace("\r\n", "\n").split("\n\n"):
         fields = dict(
             line.split(": ", 1) for line in block.splitlines() if ": " in line
@@ -256,20 +282,22 @@ def clip_props(
     context: NodeContext | None = None,
     *,
     preview: int | None = None,
+    durations: Path | None = None,
 ) -> tuple[ClipInfo, dict[str, int], np.ndarray | None]:
     """clip_info of a script's output and the frame properties (FRAME_PROPS)
     of its first frame that are set, in one evaluation of the script. A first frame
     that fails gives none: the run of the frames fails on it and reports the error.
     With `preview`, the same evaluation renders that frame (the last one past the end)
     as read_frames gives it, or its Y plane in gray when RGB cannot convert its
-    matrix; then a clip whose size or format varies raises."""
+    matrix; then a clip whose size or format varies raises. The frames it renders record
+    their durations in `durations` (chainner_vs.record_durations)."""
     script = script.resolve()
     handle, name = tempfile.mkstemp(suffix=".json")
     os.close(handle)
     props = Path(name)
     frame = props.with_suffix(".frame")
     lines = (
-        "\n# chaiNNer reads the colour properties and field order of the first frame.\n"
+        "\n# chaiNNer reads the colour properties, field order and duration of the first frame.\n"
         "import json\n"
         "import vapoursynth\n"
         "_props = {}\n"
@@ -287,7 +315,7 @@ def clip_props(
         lines += _preview_lines(output, max(0, preview), frame)
     copy = _script_copy(script, lines, ".props.vpy")
     try:
-        info = _video_output(copy, output, context)[0]
+        info = _video_output(copy, output, context, durations)[0]
         image = None
         if preview is not None:
             if not frame.exists():
@@ -528,6 +556,7 @@ def _vspipe_frames(
     unpack: Callable[[np.ndarray], T],
     views: bool,
     context: NodeContext | None,
+    durations: Path | None = None,
 ) -> Iterator[T]:
     """Frames start..end-1 of an output that vspipe writes as float32 arrays of `shape`,
     each made an item by `unpack`. Items that copy what they take from the array let
@@ -538,7 +567,7 @@ def _vspipe_frames(
     with tempfile.TemporaryFile() as stderr:
         with worker_child(
             [*command, str(script), "-"],
-            env=vs_env(),
+            env=_child_env(durations),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=stderr,
@@ -625,12 +654,14 @@ def read_frames(
     *,
     info: ClipInfo | None = None,
     context: NodeContext | None = None,
+    durations: Path | None = None,
 ) -> Generator[np.ndarray]:
     """Frames start..end-1 of a script's output, rendered by vspipe, as float32 HWC BGR
     arrays (HxWx1 for gray clips). Other formats are converted in the child: YUV with
     the _Matrix frame property, else BT.709 for HD sizes, else SMPTE 170M. `info`,
     the output's clip_info from this same script, saves an evaluation of the script.
-    Stop of the run of `context` ends vspipe, also in the middle of a frame."""
+    Stop of the run of `context` ends vspipe, also in the middle of a frame. The frames
+    record their durations in `durations` (chainner_vs.record_durations)."""
     script = script.resolve()
     if info is None:
         info, fields = _video_output(script, output, context)
@@ -649,13 +680,13 @@ def read_frames(
     lines = _float_output(info, fields, output)
     if lines is None:
         yield from _vspipe_frames(
-            script, output, start, end, shape, unpack, gray, context
+            script, output, start, end, shape, unpack, gray, context, durations
         )
         return
     converted = _script_copy(script, lines, ".frames.vpy")
     try:
         yield from _vspipe_frames(
-            converted, output, start, end, shape, unpack, gray, context
+            converted, output, start, end, shape, unpack, gray, context, durations
         )
     finally:
         converted.unlink(missing_ok=True)
@@ -670,12 +701,14 @@ def read_planes(
     info: ClipInfo,
     rgb: bool,
     context: NodeContext | None = None,
+    durations: Path | None = None,
 ) -> Generator[tuple[np.ndarray | None, np.ndarray, np.ndarray, np.ndarray]]:
     """Frames start..end-1 of a script's YUV output, rendered by vspipe, as their Y, U
     and V planes at their stored sizes: float32 arrays of the stored values (integer
     codes, or float samples, chroma centred on 0, as VapourSynth has them). With
     `rgb`, each comes with the frame as read_frames gives it (None without), from the
-    same render. `info` is the output's clip_info from this same script."""
+    same render. `info` is the output's clip_info from this same script. The frames
+    record their durations in `durations` (chainner_vs.record_durations)."""
     script = script.resolve()
     _check_range(info, output, start, end)
     if not info.width or not info.height or info.format_name == "Variable":
@@ -731,7 +764,15 @@ def read_planes(
     stacked = _script_copy(script, lines, ".frames.vpy")
     try:
         yield from _vspipe_frames(
-            stacked, output, start, end, (rows, width), unpack, False, context
+            stacked,
+            output,
+            start,
+            end,
+            (rows, width),
+            unpack,
+            False,
+            context,
+            durations,
         )
     finally:
         stacked.unlink(missing_ok=True)

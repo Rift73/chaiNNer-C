@@ -3,7 +3,8 @@
  * 255-unit name limit or, with long paths off, MAX_PATH; both names of the rename in the \\?\ form past MAX_PATH, errors
  * naming the path as given) and renames it onto the final name by handle with POSIX semantics (no
  * flush; MoveFileExW MOVEFILE_REPLACE_EXISTING where the volume lacks them), so a failure, Stop or crash never leaves a
- * partial file under the final name. The rename replaces a file other programs hold open sharing delete; one held
+ * partial file under the final name (Save Video's encode is not such a write: FFmpeg writes the path or a free name
+ * beside it directly, which keeps what was rendered; only its finishing passes go through here). The rename replaces a file other programs hold open sharing delete; one held
  * without delete sharing fails as EACCES after up to 250 ms of retries.
  * A final file that already holds the same bytes (size, then 1 MiB blocks) is left untouched, its modification time
  * included, and the temporary file is deleted. Only this process's own temporary files are ever deleted. Nothing here

@@ -85,6 +85,7 @@ def lens_blur(
     components = normalize_kernels(components, parameters)
     img = power(img, exposure_gamma)
     output_image = np.empty_like(img)
+    buffers = [np.empty(img.shape[1:], np.float32) for _ in range(6)]
     for component_index, (component, component_params) in enumerate(
         zip(components, parameters, strict=False)
     ):
@@ -93,12 +94,12 @@ def lens_blur(
         component_real_t = component_real.transpose()
         component_imag_t = component_imag.transpose()
         for channel in range(img.shape[0]):
-            inter_real = convolve(img[channel], component_real, 0)
-            inter_imag = convolve(img[channel], component_imag, 0)
-            final_1 = convolve(inter_real, component_real_t, 0)
-            final_2 = convolve(inter_real, component_imag_t, 0)
-            final_3 = convolve(inter_imag, component_real_t, 0)
-            final_4 = convolve(inter_imag, component_imag_t, 0)
+            inter_real = convolve(img[channel], component_real, 0, buffers[0])
+            inter_imag = convolve(img[channel], component_imag, 0, buffers[1])
+            final_1 = convolve(inter_real, component_real_t, 0, buffers[2])
+            final_2 = convolve(inter_real, component_imag_t, 0, buffers[3])
+            final_3 = convolve(inter_imag, component_real_t, 0, buffers[4])
+            final_4 = convolve(inter_imag, component_imag_t, 0, buffers[5])
             compose(
                 final_1,
                 final_2,

@@ -12,7 +12,7 @@ The full command reference is
   Python unchanged. The GPU nodes keep their engines (PyTorch, ONNX Runtime, NCNN, TensorRT); the ONNX CPU session
   adapter, the ONNX-to-NCNN converter, NCNN param handling and tiling control are native. chaiNNer-C adds a PyTorch
   node for VOSR 2.0 generative upscaling ([`VOSR2.md`](VOSR2.md)).
-- `src/` and `tests/` are upstream's frontend at `d56e507f` with chaiNNer-C's UI changes (its own update check, `v0.3.14`, the
+- `src/` and `tests/` are upstream's frontend at `d56e507f` with chaiNNer-C's UI changes (its own update check, `v0.3.15`, the
   drop repairs, the TensorRT types and Clear item, the VOSR model type and the iterated input condition), its
   integrated Python moved to CPython 3.14.8 and its own `%APPDATA%\chaiNNer-C`. The local portable package uses an
   installed upstream nightly's UI with reviewed patches, which do not include the VOSR changes.
@@ -127,7 +127,7 @@ $py = '.\native\.venv\Scripts\python.exe'; $pkg = @('-B', '.\native\tools\packag
 - It copies the installed app's shell and the provisioned runtime, writes `backend/src` byte for byte, and records
   everything in a manifest, `chainner-c-package.json`.
 - It accepts only that nightly, whose UI bundles are pinned by SHA-256 and get reviewed patches (updates removed, the
-  `v0.3.14` label, CPython 3.14 accepted, drop repairs, the TensorRT types and Clear item).
+  `v0.3.15` label, CPython 3.14 accepted, drop repairs, the TensorRT types and Clear item).
   `node native\tools\verify_independent_ui.cjs --package <dir> --installed-app <dir>` checks them.
 - The runtime's `Lib` is precompiled with hash-based bytecode (`unchecked-hash`), so two builds are byte-identical.
 - A `portable` marker keeps the profile inside the package; run `chaiNNer.exe` from its folder.
@@ -208,7 +208,7 @@ as on Windows: never for releases.
 Linux, because the `portable` marker follows the build host. Forge's `prePackage` refuses a package without
 `chainner_native.so`, `_chainner_graph.so`, `chainner_ext.so` or VOSR's `vosr2_qkv.so` (set
 `CHAINNER_C_PACKAGE_WITHOUT_VOSR_PLUGIN=1` to waive the last, as on Windows), `postPackage` removes `texconv.exe` (a
-Windows program; the Linux `texconv` beside it stays), and `postMake` adds the `portable` marker and the launcher `chaiNNer.sh` (`src/public/linux/chaiNNer.sh`).
+Windows program; the Linux `texconv` beside it stays) and FlashRelay's `flashrelay_trt_plugins.dll` (the Windows package leaves out the `.so` in the same folder: `package_files.LINUX_ONLY_TRACKED`), and `postMake` adds the `portable` marker and the launcher `chaiNNer.sh` (`src/public/linux/chaiNNer.sh`).
 The result is `out/make/zip/linux/x64/chaiNNer-linux-x64-<version>.zip`, holding `chaiNNer-linux-x64/` with `chainner`
 (Electron), `chaiNNer.sh`, `portable` and `resources/src`.
 
@@ -233,7 +233,9 @@ script prints the SHA-256 of the zip and of every module. The first run download
   `GLIBC_ABI_DT_RELR`), or that needs `libstdc++`, `libgcc_s` or `libpython`; the MIGraphX runner
   (`_chainner_migraphx.so`), which links `libstdc++` and `libgcc` shared as MIGraphX does so that MIGraphX's exceptions
   unwind through it, may need both, with versions no newer than the sysroot's GCC 8 runtime defines (`GLIBCXX_3.4.25`,
-  `CXXABI_1.3.11`, `GCC_7.0.0`). The release script runs it over `backend/src` and over the packaged app; the Electron
+  `CXXABI_1.3.11`, `GCC_7.0.0`). A tracked prebuilt library has its own floor and runtimes (`PREBUILT`): FlashRelay's
+  `libflashrelay_trt_plugins.so` needs glibc 2.34, `libstdc++` and `libgcc_s`, and loads only where the system can,
+  so FlashRelay's TensorRT route needs glibc 2.34 while the rest keeps 2.28. The release script runs it over `backend/src` and over the packaged app; the Electron
   runtime's files (`--third-party`) are listed, never failed.
 - `--rocm` and `--migraphx`, given together, add the AMD GPU parts (`native/cmake/rocm.cmake`): `--rocm` is the ROCm
   10.0 SDK root (`include/hip`, `lib/libamdhip64.so`, `lib/llvm/bin/clang++`; the `_rocm_sdk_devel` directory that

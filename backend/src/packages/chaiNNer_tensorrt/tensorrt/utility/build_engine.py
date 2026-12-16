@@ -13,12 +13,13 @@ from nodes.groups import Condition, if_enum_group, if_group
 from nodes.impl.onnx import rdual_bundle
 from nodes.impl.onnx.load import model_facts, warn_if_grid_frozen
 from nodes.impl.onnx.model import NO_RECORD_ARCH, OnnxModel
-from nodes.impl.tensorrt import drft, dual
+from nodes.impl.tensorrt import drft, dual, flashrelay
 from nodes.impl.tensorrt.build_cache import (
     cached_engine,
     drft_plugin_identity,
     dual_plugin_identity,
     engine_key,
+    flashrelay_plugin_identity,
 )
 from nodes.impl.tensorrt.dense_blocks import nested_dense_blocks
 from nodes.impl.tensorrt.engine_builder import (
@@ -128,6 +129,7 @@ if utility_group is not None:
             "An ONNX from Convert To ONNX builds in the precision it records (FP16 for the architectures that hold in it, else FP32), also after it is saved and loaded again, so Precision does not apply and is hidden. An ONNX with no record, from another program or an earlier version's conversion, works as before, with Precision shown; an earlier ESRGAN ONNX in FP16 also builds with the faster layout a new conversion has.",
             "An RDUAL ONNX from Convert To ONNX (a video model's four parts for one frame size) builds into one engine set: four engines with their TensorRT plugins (Triton kernels compiled for your GPU), carried as one engine by Save Engine and Load Engine. Its frame size and mixed precision are its own, so Precision and the shape inputs do not apply and are hidden; Workspace (0: 8 GiB), Allow TF32, Sparse Weights, Optimization Level and Tiling Optimization do. An RSR ONNX (three parts) builds the same way into an engine set of three engines, without plugins, in FP16 with FP32 images, an SMoVSR ONNX (three parts) the same way as RSR's, and a TFDAT or TFDATv2 ONNX (one part) into an engine set of one engine.",
             "A legacy DRFT ONNX from Convert To ONNX also builds in its own mixed precision, with chaiNNer-C's DRFT TensorRT plugins (chaiNNer-C loads them with the engine; another program needs the plugin library too). Its sizes, Fixed or Dynamic, must be multiples of the ONNX's alignment and at least its minimum size on each side (Build Engine says which if not). Precision does not apply; Workspace (0: TensorRT's default), Allow TF32, Sparse Weights, Optimization Level and Tiling Optimization do.",
+            "A FlashRelay ONNX from Convert To ONNX builds in its own mixed precision (FP16 body, FP32 input and output) with its converter's TensorRT plugins (chaiNNer-C loads them with the engine; another program needs the plugin library too) and its converter's build settings (optimization level 5). A dynamic one takes this node's shape inputs, multiples of 4 px and at least 32 px on each side; a fixed one keeps its own size. Only Workspace applies (0: 8 GiB); Precision, Allow TF32, Sparse Weights, Optimization Level and Tiling Optimization do not.",
         ],
         icon="BsNvidia",
         inputs=[
@@ -241,7 +243,8 @@ if utility_group is not None:
                 "Maximum GPU memory TensorRT may use while building. Larger values may allow"
                 " better optimizations; any amount can be typed.",
                 "0 is automatic: TensorRT's default, up to all of the GPU's memory, or"
-                f" {DUAL_WORKSPACE_GIB:g} GiB for a DUAL, RDUAL or RSR ONNX.",
+                f" {DUAL_WORKSPACE_GIB:g} GiB for a DUAL, RDUAL or RSR ONNX, and its"
+                " converter's 8 GiB for a FlashRelay ONNX.",
                 hint=True,
             ),
             BoolInput("Allow TF32", default=False).with_docs(
@@ -333,6 +336,15 @@ if utility_group is not None:
             (opt_height, opt_width),
             (max_height, max_width),
         )
+        if facts.flashrelay_manifest is not None:
+            return build_flashrelay_engine(
+                context,
+                onnx_model,
+                facts.flashrelay_manifest,
+                settings,
+                profile,
+                workspace_gib=workspace,
+            )
         if facts.drft_manifest is not None:
             return build_drft_engine(
                 context,
@@ -608,6 +620,81 @@ def build_drft_engine(
         (major, minor),
         trt.__version__,
         drft_plugin_identity(),
+    )
+    return cached_engine(key, build, settings.engine_cache_path)
+
+
+def build_flashrelay_engine(
+    context: NodeContext,
+    onnx_model: OnnxModel,
+    manifest: dict,
+    settings: TensorRTSettings,
+    profile: tuple[tuple[int, int], tuple[int, int], tuple[int, int]],
+    *,
+    workspace_gib: float,
+) -> TensorRTEngine:
+    """FlashRelay's engine with its converter's plugins (registered at load) and build
+    settings, in the ONNX's mixed precision. A dynamic FlashRelay ONNX takes the node's
+    shape inputs as its (height, width) profile; a fixed one has its own size. Of the
+    node's other inputs only the workspace applies (0: the converter's)."""
+    if "tail_scale" not in manifest["graph"]:
+        # An earlier converter's graph: its plugin nodes carry attributes (hwc8) and
+        # lack others (the tail scale) that this converter's plugins read differently.
+        raise ValueError(
+            "This FlashRelay ONNX was converted by an earlier version of chaiNNer-C;"
+            " convert the model to ONNX again."
+        )
+    major, minor = get_cuda_compute_capability(settings.gpu_index)
+    spec = manifest["specialization"]
+    if spec["dynamic"]:
+        flashrelay.check_profile(*profile)
+    else:
+        size = (spec["height"], spec["width"])
+        profile = (size, size, size)
+    low, high = profile[0], profile[2]
+    build_profile = profile if spec["dynamic"] else None
+    min_shape, opt_shape, max_shape = ((1, 3, h, w) for h, w in profile)
+    info = TensorRTEngineInfo(
+        precision="mixed",
+        input_channels=3,
+        output_channels=3,
+        scale=spec["scale"],
+        gpu_architecture=f"sm_{major}{minor}",
+        tensorrt_version=trt.__version__,
+        has_dynamic_shapes=min_shape != max_shape,
+        min_shape=min_shape,
+        opt_shape=opt_shape,
+        max_shape=max_shape,
+    )
+
+    def build() -> TensorRTEngine:
+        logger.info(
+            "Building a FlashRelay engine (x%d, %dx%d to %dx%d, SM %d%d): workspace=%s",
+            spec["scale"],
+            low[1],
+            low[0],
+            high[1],
+            high[0],
+            major,
+            minor,
+            f"{workspace_gib:g}GiB" if workspace_gib > 0 else "the converter's",
+        )
+        engine_bytes = flashrelay.build_engine(
+            onnx_model.bytes,
+            settings.gpu_index,
+            build_profile,
+            workspace_gib=workspace_gib,
+            context=context,
+        )
+        return TensorRTEngine(engine_bytes, info)
+
+    key = engine_key(
+        onnx_model,
+        ("flashrelay", build_profile, workspace_gib),
+        get_cuda_device_name(settings.gpu_index),
+        (major, minor),
+        trt.__version__,
+        flashrelay_plugin_identity(),
     )
     return cached_engine(key, build, settings.engine_cache_path)
 

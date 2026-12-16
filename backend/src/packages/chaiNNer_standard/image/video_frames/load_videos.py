@@ -17,6 +17,7 @@ from nodes.impl.colour_info import (
     Transfer,
     VideoMode,
 )
+from nodes.impl.video import VariableRate
 from nodes.properties.inputs import (
     BoolInput,
     DirectoryInput,
@@ -36,6 +37,7 @@ from nodes.properties.outputs import (
 from .. import video_frames_group
 from ..batch_processing.load_images import list_glob
 from .load_video import (
+    FPS_DOCS,
     RGB_MODES,
     FramesMode,
     LoadedVideo,
@@ -136,7 +138,7 @@ def subdirectory_of(path: Path, directory: Path) -> str:
         ).with_docs("The frame's number in its video: 0 for its first frame."),
         DirectoryOutput("Video Directory"),
         FileNameOutput("Name"),
-        NumberOutput("FPS", output_type="0.."),
+        NumberOutput("FPS", output_type="0..").with_docs(FPS_DOCS),
         AudioStreamOutput().suggest(),
         *later_outputs(
             "The first frame of the video, in RGB, whatever the Mode. Before a run, of the"
@@ -172,6 +174,8 @@ def load_videos_node(
     primaries: Primaries,
     range_: Range,
     chroma_location: ChromaLocation,
+    variable: VariableRate,
+    constant_fps: float,
 ) -> tuple[
     Generator[tuple[Any, ...]],
     Path,
@@ -203,6 +207,8 @@ def load_videos_node(
             primaries,
             range_,
             chroma_location,
+            variable,
+            constant_fps,
         ),
         subdirectory_of(paths[0], directory),
         len(paths),

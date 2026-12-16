@@ -470,6 +470,7 @@ private:
         uint64_t generation = 0;
         RuntimeOutputTypes types;
         bool temporary = false;
+        bool operator==(const RuntimeNode&) const = default;
     };
     std::unordered_map<std::string, RuntimeNode, TransparentStringHash, std::equal_to<>> runtime_nodes_;
     uint64_t next_runtime_generation_ = 0;

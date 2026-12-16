@@ -4,7 +4,7 @@
 
 // chaiNNer-C's product version: the header, About, system information and the update check read
 // it. One definition: the macro joins both spellings at compile time.
-#define CHAINNER_APP_VERSION "0.3.14"
+#define CHAINNER_APP_VERSION "0.3.15"
 
 namespace cn::app {
 

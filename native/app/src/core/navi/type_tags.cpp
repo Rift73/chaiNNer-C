@@ -97,6 +97,38 @@ std::string compact_number(double value) {
     return exact_number(value);
 }
 
+// An output's value as its tag shows it: a fraction with at most 4 decimals, 4 significant digits below 1, without
+// trailing zeros. The value itself stays exact.
+std::string shown_number(double value) {
+    if (!std::isfinite(value) || std::trunc(value) == value) return exact_number(value);
+    const double magnitude = std::abs(value);
+    const int decimals = magnitude >= 1.0 ? 4 : 3 - static_cast<int>(std::floor(std::log10(magnitude)));
+    // Rounded half up from the shortest decimal that reads back as the value (0.00012345 -> 0.0001235), as one
+    // reads it, not from its binary neighbour.
+    char buffer[400];
+    const auto written = std::to_chars(buffer, buffer + sizeof(buffer), magnitude, std::chars_format::fixed);
+    std::string text(buffer, written.ptr);
+    const size_t point = text.find('.');
+    if (point != std::string::npos && text.size() - point - 1 > static_cast<size_t>(decimals)) {
+        const bool up = text[point + 1 + static_cast<size_t>(decimals)] >= '5';
+        text.resize(point + 1 + static_cast<size_t>(decimals));
+        for (size_t i = text.size(); up && i-- > 0;) {
+            if (text[i] == '.') continue;
+            if (text[i] != '9') {
+                ++text[i];
+                break;
+            }
+            text[i] = '0';
+            if (i == 0) text.insert(text.begin(), '1');
+        }
+    }
+    if (text.find('.') != std::string::npos) {
+        text.erase(text.find_last_not_of('0') + 1);
+        if (text.back() == '.') text.pop_back();
+    }
+    return text == "0" || value > 0 ? text : "-" + text;
+}
+
 std::string range_tooltip(const NumberRange& range) {
     const auto& r = range.bounds;
     const std::string kind = range.integer ? "an integer" : "a number";
@@ -151,7 +183,10 @@ void add_color_mode(std::vector<TypeTag>& tags, std::optional<double> channels) 
 
 std::vector<TypeTag> value_tags(const Type& type) {
     using TagKind = TypeTag::Kind;
-    if (type.kind() == Kind::NumberLiteral) return {{TagKind::Literal, type_id(type), {}}};
+    if (type.kind() == Kind::NumberLiteral) {
+        const double value = type->range.min;
+        return {{TagKind::Literal, std::isfinite(value) ? shown_number(value) : type_id(type), {}}};
+    }
     if (type.kind() == Kind::StringLiteral) return {{TagKind::String, type->text, type->text}};
     if (const auto values = numeric_literals(type)) {
         std::string text;

@@ -469,7 +469,9 @@ def upscale(
                 " and No Tiling take 512 px; on DAT, HAT, DUAL and FIGSR, whose results change"
                 " with what a tile sees, they take 1408 px (DUAL up to 1920 px, less on wider"
                 " models) on a GPU of 16 GB or more, so that an image up to that size runs whole,"
-                " and one that does not fit the GPU's memory runs in smaller tiles. RGT stops at"
+                " and one that does not fit the GPU's memory runs in smaller tiles. FlashRelay"
+                " takes 1920 px on a GPU of 6 GB or more, so that a 1920x1080 image runs"
+                " whole. RGT stops at"
                 " 256 px. The node's Clear frees its GPU memory.",
                 "When the engine cannot be built or fails, the image runs on PyTorch and a warning"
                 " says why.",

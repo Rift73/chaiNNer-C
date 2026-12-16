@@ -236,6 +236,15 @@ const config = {
                         await fs.rm(path.join(outputPath, 'resources/src/texconv/texconv.exe'), {
                             force: true,
                         });
+                        // FlashRelay's TensorRT plugin is tracked for both systems; Linux loads
+                        // only the .so (nodes/impl/tensorrt/flashrelay.py)
+                        await fs.rm(
+                            path.join(
+                                outputPath,
+                                'resources/src/vendor/flashrelay_tensorrt/flashrelay_convert/plugins/bin/flashrelay_trt_plugins.dll'
+                            ),
+                            { force: true }
+                        );
                         // The packager makes the folder readable by its owner only, and a zip
                         // carries that to the folder it is unzipped to
                         await fs.chmod(outputPath, 0o755);

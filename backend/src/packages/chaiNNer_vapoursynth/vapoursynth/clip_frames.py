@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterator
+from fractions import Fraction
+from pathlib import Path
+from typing import Callable, Iterator
 
 import numpy as np
 from sanic.log import logger
@@ -17,6 +20,7 @@ from nodes.impl.colour_info import (
     code_to_float,
     detect_colour_info,
 )
+from nodes.impl.frame_times import FrameRate, FrameTimes
 from nodes.impl.vapoursynth.colour_props import colour_stream, vs_pix_fmt
 from nodes.impl.vapoursynth.runner import (
     ClipInfo,
@@ -25,7 +29,13 @@ from nodes.impl.vapoursynth.runner import (
     read_frames,
     read_planes,
 )
-from nodes.impl.vapoursynth.script import VideoClip
+from nodes.impl.vapoursynth.script import (
+    BRIDGE_IMPORT,
+    VideoClip,
+    VSFilter,
+    clip_var,
+    one_clip,
+)
 from nodes.properties.inputs import (
     EnumInput,
     NumberInput,
@@ -46,6 +56,9 @@ from . import clips_group
 Item = tuple[
     np.ndarray | None, int, np.ndarray | None, np.ndarray | None, np.ndarray | None
 ]
+# The time base of the frame times of a clip whose frames' durations differ: 1/90000
+# second, MPEG's.
+TIME_BASE = Fraction(1, 90000)
 
 
 class FrameSelection(Enum):
@@ -67,6 +80,47 @@ def frame_range(selection: FrameSelection, first: int, last: int, count: int):
             " End with the seek bar's Set start and Set end."
         )
     return first, min(last, count - 1) + 1
+
+
+def varies(record: VideoClip | VSFilter) -> bool:
+    """Whether a clip in the chain of `record` has frames whose durations differ under
+    a constant clip rate (Frames to Clip of frames with their times)."""
+    return (isinstance(record, VideoClip) and record.varies) or any(
+        varies(dep) for dep in record.deps
+    )
+
+
+class Durations:
+    """The durations that the frames of a run record (chainner_vs.record_durations) in
+    `path`, by frame number, read as they are written; `default` for a frame without
+    one."""
+
+    def __init__(self, path: Path, default: Fraction | None):
+        self.path = path
+        self.default = default
+        self.recorded: dict[int, tuple[int, int]] = {}
+        self.offset = 0
+
+    def __getitem__(self, n: int) -> Fraction:
+        if n not in self.recorded:
+            with self.path.open("rb") as file:
+                file.seek(self.offset)
+                text = file.read()
+            # Whole lines only: the frame being rendered may be writing its own.
+            text = text[: text.rfind(b"\n") + 1]
+            self.offset += len(text)
+            for line in text.decode("utf-8").splitlines():
+                index, num, den = (int(part) for part in line.split())
+                self.recorded[index] = (num, den)
+        num, den = self.recorded[n]
+        if num > 0 and den > 0:
+            return Fraction(num, den)
+        if self.default is None:
+            raise ValueError(
+                f"Frame {n} of the clip has no duration (_DurationNum, _DurationDen),"
+                " and the clip has no frame rate (it varies)."
+            )
+        return self.default
 
 
 @dataclass(frozen=True)
@@ -124,6 +178,14 @@ def get_item_types(info: FramesInfo):
             " filter that drops or adds frames (decimation, double-rate"
             " deinterlacing) they differ from the source's, and an output of another"
             " loop (Load Video's Index) cannot be used in this one."
+        ),
+        (
+            "A clip whose frames have durations of their own (a clip rate of 0, or"
+            " Frames to Clip of a video whose frame rate varies) gives its frames"
+            " with their times on FPS, which Save Video keeps. Filters that change"
+            " the rate (Assume FPS, SelectEvery, change_fps, FlowFPS) work from the"
+            " clip's average rate and lose those times: for them, load the video with"
+            " Variable Frame Rate: Make constant."
         ),
     ],
     see_also=["chainner:vapoursynth:load_clip"],
@@ -212,7 +274,9 @@ def get_item_types(info: FramesInfo):
         )
         .with_never_reason("Start is after End."),
         NumberOutput("FPS", output_type="0..").with_docs(
-            "The clip's frame rate; 0 when it varies."
+            "The clip's frame rate. When its frames' durations differ, the average"
+            " rate (or the clip's own rate), which carries each frame's time to Save"
+            " Video's FPS."
         ),
         ImageOutput("Y", channels=1).null_unless(
             1, "VideoMode::Planes | VideoMode::Both"
@@ -257,10 +321,36 @@ def clip_frames_node(
     last: int,
     mode: VideoMode,
 ) -> tuple[Generator[Item], float, ColourInfo, np.ndarray, int]:
-    script = write_script(context, [(clip, "Clip")], chain_dir(context) / "frames.vpy")
+    folder = chain_dir(context)
+    variable = varies(clip)
+
+    def durations_file() -> Path:
+        """A new file for the durations of one evaluation that this run reads: an
+        evaluation of the same script elsewhere (another run of this node, a seek, the
+        viewer) never writes it. It goes at the run's end, after its vspipe."""
+        return folder / f"durations-{uuid.uuid4().hex[:12]}.txt"
+
+    # The frames record their durations when the clip's rate varies (a rate of 0, or
+    # durations from Frames to Clip); a clip of a constant rate costs nothing.
+    var = clip_var(context.node_id)
+    recorded = VideoClip(
+        var=var,
+        stmt=(
+            f"{var} = chainner_vs.record_durations("
+            f"{one_clip(clip, 'Clip Frames')}, {variable})"
+        ),
+        deps=(clip,),
+        imports=frozenset({BRIDGE_IMPORT}),
+        node_id=context.node_id,
+    )
+    script = write_script(context, [(recorded, "Clip")], folder / "frames.vpy")
+    shown_durations = durations_file()
+    context.add_cleanup(lambda: shown_durations.unlink(missing_ok=True))
     try:
         # One evaluation for the length, FPS, colour and the Preview.
-        info, props, preview = clip_props(script, 0, context, preview=seek)
+        info, props, preview = clip_props(
+            script, 0, context, preview=seek, durations=shown_durations
+        )
     except VSScriptError as error:
         # The Preview frame's own error names no line of the chain.
         if error.node_id is None:
@@ -296,6 +386,48 @@ def clip_frames_node(
     except ValueError as error:
         start = end = 0
         invalid = error
+    times: FrameTimes | None = None
+    # The duration of a frame without one.
+    default: Fraction | None = None
+    fps: float = info.fps_num / info.fps_den
+    if variable or not info.fps_num:
+        rate = Fraction(info.fps_num, info.fps_den) if info.fps_num else None
+        if rate is None and props.get("_DurationNum", 0) > 0:
+            # A clip rate of 0: the first frame's.
+            rate = Fraction(props["_DurationDen"], props["_DurationNum"])
+        if rate is None:
+            raise ValueError(
+                "The clip's frame rate varies (0) and its first frame has no duration"
+                " (_DurationNum, _DurationDen): set one with Assume FPS."
+            )
+        default = 1 / rate
+        times = FrameTimes([], TIME_BASE, None, complete=False)
+        fps = FrameRate(float(rate), times)
+    # The time of the current frame of the Range, from its start, in seconds.
+    elapsed = Fraction(0)
+
+    def note(index: int, durations: Durations) -> None:
+        """Appends frame `index`'s start to the times before it is given, and the end
+        after the Range's last frame, from the `durations` of the evaluation that gives
+        it."""
+        nonlocal elapsed
+        if times is None:
+            return
+        starts = times.starts
+        assert isinstance(starts, list)
+        if index != start + len(starts) or index >= end:
+            return
+        tick = 0
+        if starts:
+            elapsed += durations[index - 1]
+            # Rounded from the exact sum: no drift; strictly increasing.
+            tick = max(round(elapsed / TIME_BASE), starts[-1] + 1)
+        starts.append(tick)
+        if index == end - 1:
+            last = round((elapsed + durations[index]) / TIME_BASE)
+            times.end = max(last, tick + 1)
+            times.complete = True
+
     # Float samples as they are (VapourSynth's float chroma is centred on 0).
     float_samples = info.format_name.endswith(("H", "S"))
 
@@ -304,6 +436,16 @@ def clip_frames_node(
             return plane + np.float32(0.5) if chroma else plane
         return code_to_float(plane, colour.bit_depth, colour.full_range, chroma)
 
+    def ended(close: Callable[[], None], path: Path) -> Callable[[], None]:
+        """The cleanup of a vspipe of the frames: `close` stops it (when the run ended
+        before its last frame), then its durations file goes."""
+
+        def end() -> None:
+            close()
+            path.unlink(missing_ok=True)
+
+        return end
+
     def items(first: int, stop: int) -> Iterator[Item]:
         """The frames first..stop-1, numbered as the clip numbers them."""
         if invalid is not None:
@@ -311,13 +453,21 @@ def clip_frames_node(
         if mode is VideoMode.RGB:
             if is_frame and (first, stop) == (shown, shown + 1):
                 # Run this frame: the Preview is the frame, without a second vspipe.
+                note(shown, Durations(shown_durations, default))
                 yield preview, shown, None, None, None
                 return
+        # Each vspipe of the frames (a restart too) records in a file of its own.
+        path = durations_file()
+        durations = Durations(path, default)
+        if mode is VideoMode.RGB:
             # The info above: vspipe evaluates the script once more, for the frames.
-            frames = read_frames(script, 0, first, stop, info=info, context=context)
+            frames = read_frames(
+                script, 0, first, stop, info=info, context=context, durations=path
+            )
             # Stops vspipe when the run ends before the last frame.
-            context.add_cleanup(frames.close)
+            context.add_cleanup(ended(frames.close, path))
             for index, frame in enumerate(frames, first):
+                note(index, durations)
                 yield frame, index, None, None, None
             return
         planes = read_planes(
@@ -328,9 +478,11 @@ def clip_frames_node(
             info=info,
             rgb=mode is VideoMode.BOTH,
             context=context,
+            durations=path,
         )
-        context.add_cleanup(planes.close)
+        context.add_cleanup(ended(planes.close, path))
         for index, (frame, y, u, v) in enumerate(planes, first):
+            note(index, durations)
             yield frame, index, values(y, False), values(u, True), values(v, True)
 
     def frames(first: int = start, stop: int = end) -> Iterator[Item]:
@@ -363,5 +515,4 @@ def clip_frames_node(
     )
     # Frames come from vspipe's pipe, as Load Video's come from FFmpeg's.
     generator.source_paths = ()
-    fps = info.fps_num / info.fps_den
     return generator, fps, colour, preview, info.num_frames

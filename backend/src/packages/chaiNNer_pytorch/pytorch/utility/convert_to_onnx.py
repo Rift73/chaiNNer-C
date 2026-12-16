@@ -33,7 +33,7 @@ from nodes.impl.pytorch.convert_to_onnx_impl import (
     is_onnx_supported,
 )
 from nodes.impl.pytorch.rsr_window import is_aligned
-from nodes.impl.tensorrt import drft_export, dual
+from nodes.impl.tensorrt import drft_export, dual, flashrelay
 from nodes.properties.inputs import (
     BoolInput,
     EnumInput,
@@ -139,16 +139,19 @@ def _keep_export(
         _exports.setdefault(model, {})[node] = key, export
 
 
-# DUAL and the video models convert to TensorRT-only ONNX, of the TensorRT Shape inputs
+# DUAL, FlashRelay and the video models convert to TensorRT-only ONNX, of the TensorRT
+# Shape inputs
 IS_DUAL = Condition.type(
     0,
-    'PyTorchModel { arch: "DUAL" | "RDUAL" | "RSR" | "SMoVSR" | "TFDAT" | "TFDATv2" }',
+    'PyTorchModel { arch: "DUAL" | "FlashRelay" | "RDUAL" | "RSR" | "SMoVSR" | "TFDAT"'
+    ' | "TFDATv2" }',
 )
-# Shown until the model is known to be DUAL or a video model
+# Shown until the model is known to be DUAL, FlashRelay or a video model
 NOT_DUAL = Condition.type(
     0,
-    'PyTorchModel { arch: invStrSet("DUAL") & invStrSet("RDUAL") & invStrSet("RSR")'
-    ' & invStrSet("SMoVSR") & invStrSet("TFDAT") & invStrSet("TFDATv2") }',
+    'PyTorchModel { arch: invStrSet("DUAL") & invStrSet("FlashRelay")'
+    ' & invStrSet("RDUAL") & invStrSet("RSR") & invStrSet("SMoVSR")'
+    ' & invStrSet("TFDAT") & invStrSet("TFDATv2") }',
     if_not_connected=True,
 )
 # The models with DUAL's expert routing (High Quality)
@@ -173,6 +176,7 @@ FP16_ARCH_NAMES = ", ".join(
         "The ONNX records its architecture and precision, so Build Engine and Build Program build it in that precision with no Precision to pick, also after it is saved and loaded again.",
         "With PyTorch's FP16 setting on, Load Model keeps a model in FP16; the conversion reads its file again for its FP32 weights (if the file changed since, it exports the FP16 weights, and the log says so).",
         "A legacy DRFT model (LayerNorm, not i-LN) converts to a TensorRT-only ONNX with chaiNNer-C's DRFT TensorRT plugins, which ONNX Runtime cannot run: its precision is fixed and mixed (FP16 with BF16 attention, FP32 input and output), its opset is 20, it takes every input size from 64 px (twice the window for larger windows), and Opset and Verify do not apply to it.",
+        "A FlashRelay model (x2) converts to a TensorRT-only ONNX with its converter's TensorRT plugins, which ONNX Runtime cannot run, from its full-precision weights: its precision is fixed and mixed (FP16 body, FP32 input and output), its opset is 20, TensorRT Shape chooses one ONNX for every size or one for a fixed size (multiples of 4 px, at least 32 px on each side), and Data Type, Opset and Verify do not apply to it.",
         "An RDUAL model (a video model) converts to TensorRT-only ONNX parts for one frame size, with TensorRT Shape Fixed at the video's height and width (any size; Dynamic is refused). The four parts and their manifest are one ONNX model, which Build Engine builds into one engine set and Save Model writes as one file that only chaiNNer-C reads. An RSR or SMoVSR model (a video model) converts the same way, into three parts in FP16 with FP32 images, and a TFDAT or TFDATv2 model (a video model reading a clip of frames around each one) into one part in FP16 with FP32 images.",
         "It is recommended to save converted models as a separate step, then load the converted models instead of converting them every time you run the chain.",
         "Note: Converted models are not guaranteed to work with other programs that support ONNX models. This is for a variety of reasons and cannot be changed.",
@@ -231,6 +235,10 @@ FP16_ARCH_NAMES = ", ".join(
                 " at that size, padding smaller images. DUAL pools over its whole input,"
                 " so tiles and padding can change its output slightly against one whole"
                 " image.",
+                "FlashRelay converts to a TensorRT-only ONNX too, with its converter's"
+                " TensorRT plugins: precision fixed and mixed (FP16 body, FP32 input and"
+                " output), opset 20, Dynamic for every size that is a multiple of 4 px"
+                " (at least 32 px on each side) or Fixed for one such size.",
                 "RDUAL, RSR, SMoVSR, TFDAT and TFDATv2 take Fixed only, at the video's frame size"
                 " (any height and"
                 " width): their engines are built for one size.",
@@ -278,6 +286,7 @@ FP16_ARCH_NAMES = ", ".join(
             f"""
                 match Input0.arch {{
                     "DUAL" => "mixed",
+                    "FlashRelay" => "mixed",
                     "RDUAL" => "mixed",
                     "RSR" => "fp16",
                     "SMoVSR" => "fp16",
@@ -295,6 +304,7 @@ FP16_ARCH_NAMES = ", ".join(
                 let opset = Input2;
                 match Input0.arch {
                     "DUAL" => "opset20",
+                    "FlashRelay" => "opset20",
                     "RDUAL" => "opset20",
                     "RSR" => "opset20",
                     "SMoVSR" => "opset20",
@@ -348,6 +358,23 @@ def convert_to_onnx_node(
             model.scale,
             size,
             routing_na=dual_high_quality,
+            context=context,
+        )
+        onnx_model = load_onnx_model(onnx_bytes)
+        assert onnx_model.sub_type == "Generic"
+        result = onnx_model, MIXED, "opset20"
+        _keep_export(model, context.node_id, key, _Export(result, verified=False))
+        return result
+
+    if model.architecture.id == "FlashRelay":
+        size = None if dual_shape == DualShape.DYNAMIC else (dual_height, dual_width)
+        key = ("FlashRelay", model.dtype, size)
+        kept = _kept_export(model, context.node_id, key)
+        if kept is not None:
+            return kept.result
+        onnx_bytes = flashrelay.export_onnx(
+            full_precision_source(model, "Convert To ONNX").model.state_dict(),
+            size,
             context=context,
         )
         onnx_model = load_onnx_model(onnx_bytes)

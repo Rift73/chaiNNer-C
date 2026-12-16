@@ -12,12 +12,14 @@ from bisect import bisect_left, bisect_right
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import Enum
+from fractions import Fraction
 from functools import cache, lru_cache
 from io import BufferedIOBase as BufferedIOBase
 from pathlib import Path
 from threading import Lock, Timer
 from types import ModuleType
-from typing import TYPE_CHECKING, Generator, Iterator
+from typing import TYPE_CHECKING, Generator, Iterator, Sequence, cast
 
 import ffmpeg as ffmpeg
 
@@ -45,13 +47,12 @@ from .colour_info import (
     swscale_matrix,
 )
 from .ffmpeg import FFMpegEnv
+from .frame_times import FrameRate, FrameTimes
 from .native_buffers import freeze_normalized
 from .native_framework_images import planes_to_interleaved
 from .native_graph import graph
 
 if TYPE_CHECKING:
-    from fractions import Fraction
-
     from av.container import InputContainer
     from av.filter import Graph
     from av.rational import AVRational
@@ -80,14 +81,24 @@ class VideoMetadata:
         return graph().video_metadata(globals(), path, ffmpeg_env)
 
 
+class VariableRate(Enum):
+    """How Load Video reads a video with a variable frame rate."""
+
+    KEEP = "keep"
+    CONSTANT = "constant"
+
+
 @dataclass(frozen=True)
 class ReadSettings:
     """What Load Video reads: `mode`, RGB as float32 (`float_rgb`, else 8-bit as before)
-    and the five colour choices (ColourInfo.with_choices's arguments)."""
+    and the five colour choices (ColourInfo.with_choices's arguments); a variable frame
+    rate as stored or made constant at `constant_fps` (0: the rate FFmpeg guesses)."""
 
     mode: VideoMode
     float_rgb: bool
     choices: tuple[Matrix, Transfer, Primaries, Range, ChromaLocation]
+    variable: VariableRate = VariableRate.KEEP
+    constant_fps: float = 0.0
 
 
 def float_rgb_levels(layout: PixelLayout, colour: ColourInfo) -> tuple[float, float]:
@@ -358,24 +369,20 @@ def _timestamps_vary(
 
 
 def _variable_rate(path: Path, container: InputContainer, av: ModuleType) -> bool:
-    """Whether the CLI reader would resample the first video track's frames: it makes a
-    variable frame rate constant (rawvideo output has no timestamps), duplicating or
-    dropping frames, where PyAV yields them as stored. Only MP4 and MOV count both rates
-    from their samples; another container can report the track's default frame duration
-    or the codec's rate as both, so its timestamps decide. Those also catch captures
-    joined by a file copy, whose timestamps start again, where a seek would find the
-    wrong frame and the CLI reads them in file order."""
+    """Whether the first video track's frame rate is variable: one test for every
+    container, a frame that leaves the grid of FFmpeg's guessed rate by half a frame or
+    more (_variable_timestamps), so timestamps that only jitter below it (a 90 kHz clock
+    around 30 fps) stay constant. A track without a known rate is variable. An MP4 or MOV
+    whose average rate, counted from its samples, is the guessed one is constant without
+    the test."""
     stream = _video_track(container)
-    rate = stream.average_rate
-    return (
-        # None (no rate known), which PyAV's stubs leave out.
-        not rate
-        or rate != stream.guessed_rate
-        or (
-            "mov" not in container.format.name.split(",")
-            and _variable_timestamps(path, rate, stream.time_base, av)
-        )
-    )
+    average, guessed = stream.average_rate, stream.guessed_rate
+    # None (no rate known), which PyAV's stubs leave out.
+    if not average or not guessed:
+        return True
+    if average == guessed and "mov" in container.format.name.split(","):
+        return False
+    return _variable_timestamps(path, guessed, stream.time_base, av)
 
 
 @dataclass(frozen=True)
@@ -384,11 +391,17 @@ class FrameIndex:
     timestamp (the first video track's time base) in display order, so frame n is the
     full read's item n; `keyframes`, the numbers of the frames a decoder can start at;
     `discarded`, the number of the packets left out of both: those an edit list hides,
-    and those of the frames shown before the first the decoder gives (_scan_frames)."""
+    and those of the frames shown before the first the decoder gives (_scan_frames).
+    `irregular`: two frames share a timestamp, or the timestamps start again (captures
+    joined by a file copy), each part then in its own display order; a seek by timestamp
+    cannot find such a frame. `last_duration`: the last frame's packet duration, or
+    None when its packet has none."""
 
     pts: tuple[int, ...]
     keyframes: tuple[int, ...]
     discarded: int = 0
+    irregular: bool = False
+    last_duration: int | None = None
 
 
 @dataclass(frozen=True)
@@ -446,8 +459,11 @@ def _scan_frames(
         if kept is not None:
             _SCANS.move_to_end(key)
             return kept
-    frames: list[tuple[int, bool]] = []
-    packets = shown = 0
+    # (part, timestamp, keyframe, duration): a keyframe shown before a frame of the part
+    # before it starts a new part (timestamps that start again).
+    frames: list[tuple[int, int, bool, int]] = []
+    packets = shown = part = 0
+    latest: int | None = None
     untimed = False
     with av.open(str(path)) as container:
         stream = _video_track(container)
@@ -463,8 +479,12 @@ def _scan_frames(
             shown += 1
             if packet.pts is None:
                 untimed = True
-            else:
-                frames.append((packet.pts, packet.is_keyframe))
+                continue
+            if latest is not None and packet.is_keyframe and packet.pts < latest:
+                part += 1
+                latest = packet.pts
+            latest = packet.pts if latest is None else max(latest, packet.pts)
+            frames.append((part, packet.pts, packet.is_keyframe, packet.duration or 0))
     scanned: FrameIndex | _Unindexed
     if untimed:
         scanned = _Unindexed("a frame's packet has no timestamp", shown)
@@ -478,12 +498,19 @@ def _scan_frames(
         # the GOP before the cut), or a stream cut inside a GOP. They are left out, as
         # the discarded ones.
         first = _first_decoded(path, av)
-        dropped = 0 if first is None else sum(pts < first for pts, _ in frames)
+        dropped = (
+            0
+            if first is None
+            else sum(part == 0 and pts < first for part, pts, _, _ in frames)
+        )
         frames = frames[dropped:]
+        pts = tuple(pts for _, pts, _, _ in frames)
         scanned = FrameIndex(
-            tuple(pts for pts, _ in frames),
-            tuple(n for n, (_, keyframe) in enumerate(frames) if keyframe),
+            pts,
+            tuple(n for n, (_, _, keyframe, _) in enumerate(frames) if keyframe),
             packets - shown + dropped,
+            part > 0 or any(a == b for a, b in itertools.pairwise(pts)),
+            (frames[-1][3] or None) if frames else None,
         )
     with _SCANS_LOCK:
         _SCANS[key] = scanned
@@ -506,27 +533,206 @@ def _first_decoded(path: Path, av: ModuleType) -> int | None:
     return None if frame is None else frame.pts
 
 
-def _pyav_index(
-    path: Path, container: InputContainer, av: ModuleType
-) -> FrameIndex | _Unindexed:
-    """The FrameIndex of a file PyAV reads, or why the FFmpeg CLI reads it: a variable
-    frame rate (_variable_rate), or packets that cannot number the frames
-    (_scan_frames), where a seek's frame n would not be the full read's."""
-    if _variable_rate(path, container, av):
-        return _Unindexed("its frame rate is variable")
-    return _scan_frames(file_identity(path), path, av)
+def _pyav_index(path: Path) -> FrameIndex | _Unindexed:
+    """The FrameIndex of a file PyAV reads, or why the FFmpeg CLI reads it: packets that
+    cannot number the frames (_scan_frames), or irregular timestamps (FrameIndex), where
+    a seek's frame n would not be the full read's. A variable frame rate is read in
+    process, each stored frame once."""
+    av = _pyav()
+    assert av is not None
+    index = _scan_frames(file_identity(path), path, av)
+    if isinstance(index, FrameIndex) and index.irregular:
+        return _Unindexed("its timestamps repeat or start again", len(index.pts))
+    return index
+
+
+@dataclass(frozen=True)
+class _Timing:
+    """What a file's first video track's timestamps say: its scan (`index`), whether
+    its rate is variable (_variable_rate), its `time_base`, and `origin`, the file's
+    start (the container's, which an input's -ss counts from) in that time base."""
+
+    index: FrameIndex | _Unindexed
+    variable: bool
+    time_base: Fraction
+    origin: float
+    # Where the file says the video track ends (_track_end), in the time base, or None.
+    track_end: int | None = None
 
 
 @lru_cache(maxsize=64)
-def _counted_index(
-    identity: tuple, path: Path, av: ModuleType
-) -> FrameIndex | _Unindexed:
-    """_pyav_index's answer for the file version `identity`, which Load Video's count
-    asks at every run (a seek of its Preview included). Kept for the version, as
-    _timestamps_vary's answer is: opening the file decodes the first frame of an H.264
-    track to learn its parameters (37 ms at 1080p). A failed open is not kept."""
+def _timing(identity: tuple, path: Path, av: ModuleType) -> _Timing:
+    """The file version `identity`'s _Timing, which Load Video's count asks at every run
+    (a seek of its Preview included). Kept for the version, as _timestamps_vary's
+    answer is: opening the file decodes the first frame of an H.264 track to learn its
+    parameters (37 ms at 1080p). A failed open is not kept."""
     with av.open(str(path)) as container:
-        return _pyav_index(path, container, av)
+        stream = _video_track(container)
+        rational = stream.time_base
+        time_base = Fraction(rational.numerator, rational.denominator)
+        start = container.start_time
+        index = _scan_frames(identity, path, av)
+        variable = isinstance(index, FrameIndex) and (
+            index.irregular or _variable_rate(path, container, av)
+        )
+        track_end = _track_end(container, stream, time_base)
+    # The container's start is in microseconds (AV_TIME_BASE).
+    origin = 0.0 if start is None else start / 1_000_000 / float(time_base)
+    return _Timing(index, variable, time_base, origin, track_end)
+
+
+def _track_end(
+    container: InputContainer, stream: VideoStream, time_base: Fraction
+) -> int | None:
+    """Where the file says the video track ends, in `time_base`: an MP4's or MOV's track
+    start and duration, a Matroska or WebM track's own DURATION tag; None where it says
+    nothing of the track alone (the container's length counts its other tracks). A tag
+    past the container's own end is an old one that a cut left behind: that end stands."""
+    names = container.format.name.split(",")
+    if "mov" in names and stream.duration:
+        return (stream.start_time or 0) + stream.duration
+    if "matroska" in names:
+        tag = stream.metadata.get("DURATION")
+        match = re.fullmatch(r"(\d+):(\d\d):(\d\d)(?:\.(\d+))?", str(tag))
+        if match is not None:
+            hours, minutes, whole, fraction = match.groups()
+            digits = fraction or ""
+            seconds = Fraction(int(hours) * 3600 + int(minutes) * 60 + int(whole)) + (
+                Fraction(int(digits), 10 ** len(digits)) if digits else 0
+            )
+            if container.duration is not None:
+                # In microseconds (AV_TIME_BASE), as the start.
+                length = (container.start_time or 0) + container.duration
+                seconds = min(seconds, Fraction(length, 1_000_000))
+            return round(seconds / time_base)
+    return None
+
+
+def repaired_times(
+    pts: tuple[int, ...],
+    time_base: Fraction,
+    last_duration: int | None,
+    track_end: int | None = None,
+) -> FrameTimes:
+    """The frames' times from their timestamps `pts` (in display order, each part of a
+    joined copy in its own), from 0 and strictly increasing, no frame dropped: each
+    frame at its own time within its part, or one tick after the frame before when that
+    is later (equal timestamps), so a shift ends as soon as the stored times allow. A
+    part that starts again continues after the frame before at the average step. The
+    last frame ends at the later of its packet's end and the track's end (`track_end`,
+    where the file states it), else after the average step. `starts` is a read-only
+    int64 array."""
+    stored = np.asarray(pts, np.int64)
+    steps = np.diff(stored)
+    forward = steps[steps > 0]
+    step = max(round(float(forward.mean())), 1) if forward.size else 1
+    bounds = [0, *(np.flatnonzero(steps < 0) + 1).tolist(), len(stored)]
+    starts = np.empty(len(stored), np.int64)
+    shift = -int(stored[0]) if len(stored) else 0
+    for begin, stop in itertools.pairwise(bounds):
+        if begin:
+            shift = int(starts[begin - 1]) + step - int(stored[begin])
+        own = stored[begin:stop] + shift
+        offsets = np.arange(stop - begin, dtype=np.int64)
+        # starts[i] = max(own[i], starts[i - 1] + 1), within the part.
+        starts[begin:stop] = np.maximum.accumulate(own - offsets) + offsets
+    last = int(starts[-1]) if len(starts) else 0
+    ends = [last + last_duration] if last_duration else []
+    if track_end is not None:
+        ends.append(track_end + shift)
+    end = max([*ends, last + 1]) if ends else last + step
+    return FrameTimes(_read_only(starts), time_base, end)
+
+
+def _read_only(starts: np.ndarray) -> Sequence[int]:
+    """`starts`, an int64 array, read-only: 8 bytes a frame where a tuple of Python
+    integers takes 36; it reads as FrameTimes' sequence of integers (len, index,
+    slice, iteration)."""
+    starts.setflags(write=False)
+    return cast("Sequence[int]", starts)
+
+
+@lru_cache(maxsize=16)
+def _stored_times(identity: tuple, path: Path, av: ModuleType) -> FrameTimes | None:
+    """The file version `identity`'s frame times (repaired_times), one object per
+    version, kept only for a variable rate (a constant one has its index); None for a
+    constant rate and where its packets cannot number its frames."""
+    timing = _timing(identity, path, av)
+    index = timing.index
+    if not timing.variable or not isinstance(index, FrameIndex):
+        return None
+    return repaired_times(
+        index.pts, timing.time_base, index.last_duration, timing.track_end
+    )
+
+
+def constant_frames(times: FrameTimes, rate: Fraction) -> np.ndarray:
+    """Make constant: for each frame of a constant `rate`, the number of the stored frame
+    it shows, read-only. The video's end at the rate gives the count (at least 1). A
+    frame's tick is the first k with start <= (k + 0.3) / rate. With at least as many
+    ticks as frames, a frame on the tick of the one before moves to the next tick, but
+    one that would move by more than a tick keeps its own (frames crowded closer: the
+    last on a tick is shown); with fewer, frames keep their ticks. Each tick shows the
+    last frame at or before it."""
+    assert times.end is not None
+    count = max(1, round(times.seconds(times.end) * rate))
+    scale = times.time_base * rate
+    numerator, denominator = scale.numerator * 10, scale.denominator * 10
+    phase = 3 * scale.denominator
+    starts = np.asarray(times.starts, np.int64)
+    largest = int(starts[-1]) if len(starts) else 0
+    if largest * numerator + phase >= 1 << 62:
+        # A fine time base or an odd rate: exact in Python's integers.
+        starts = starts.astype(object)
+    # ceil((start * numerator - phase) / denominator), at least 0.
+    ideal = np.maximum(0, -((phase - starts * numerator) // denominator)).astype(
+        np.int64
+    )
+    numbers = np.arange(len(ideal), dtype=np.int64)
+    if count >= len(ideal):
+        moved = numbers + np.maximum.accumulate(ideal - numbers)
+        ticks = np.where(moved - ideal > 1, ideal, moved)
+    else:
+        ticks = ideal
+    shown = np.zeros(count, np.int64)
+    kept = ticks < count
+    np.maximum.at(shown, ticks[kept], numbers[kept])
+    table = np.maximum.accumulate(shown).astype(
+        np.int32 if len(ideal) < 1 << 31 else np.int64
+    )
+    table.setflags(write=False)
+    return table
+
+
+@lru_cache(maxsize=8)
+def _constant_table(
+    identity: tuple, path: Path, av: ModuleType, rate: Fraction
+) -> np.ndarray:
+    """constant_frames of the file version `identity` at `rate`, kept for the pair: a
+    seek of the Preview does not build it again."""
+    times = _stored_times(identity, path, av)
+    assert times is not None
+    return constant_frames(times, rate)
+
+
+def _repeating(
+    frames: Iterator[list[object]], numbers: np.ndarray
+) -> Iterator[list[object]]:
+    """Make constant's frames: the stored frames `frames`, from stored frame numbers[0]
+    on, each read once and given for each of `numbers` that names it."""
+    try:
+        at = int(numbers[0]) - 1 if len(numbers) else 0
+        current: list[object] | None = None
+        for number in numbers:
+            while at < number:
+                current = next(frames, None)
+                if current is None:
+                    return
+                at += 1
+            assert current is not None
+            yield current
+    finally:
+        _close(frames)
 
 
 @lru_cache(maxsize=64)
@@ -534,10 +740,20 @@ def _guessed_rate(
     identity: tuple, path: Path, av: ModuleType
 ) -> Fraction | AVRational | None:
     """The first video track's rate as FFmpeg guesses it (PyAV's guessed_rate), for the
-    file version `identity`: kept as _counted_index's answer is. A failed open is not
+    file version `identity`: kept as _timing's answer is. A failed open is not
     kept."""
     with av.open(str(path)) as container:
         return _video_track(container).guessed_rate
+
+
+def variable_frame_times(path: Path) -> FrameTimes | None:
+    """The whole video's frame times when its frame rate is variable (one object per
+    file version, as Load Video's FPS carries them), else None: a constant rate, a file
+    whose packets cannot number its frames, or PyAV unavailable."""
+    av = _reader_pyav()
+    if av is None:
+        return None
+    return _stored_times(file_identity(path), path, av)
 
 
 class PastTheEnd(ValueError):
@@ -728,7 +944,7 @@ def _pyav_frames(
     _UseCliReader before its first frame for a file the CLI would treat differently."""
     with av.open(str(path)) as container:
         stream = _video_track(container)
-        index = _pyav_index(path, container, av)
+        index = _pyav_index(path)
         if isinstance(index, _Unindexed):
             raise _UseCliReader(index.reason)
         _set_up_decoder(stream, av)
@@ -839,6 +1055,12 @@ class VideoLoader:
         self.formats: list[FrameFormat] = []
         # _count's answer, once counted.
         self._counted: tuple[int, bool] | None = None
+        # A variable frame rate's times as stored (Keep), or for each frame made
+        # constant the stored frame it shows (Make constant); None for a constant rate.
+        self.times: FrameTimes | None = None
+        self.constant: np.ndarray | None = None
+        if settings is not None:
+            self._read_timing(path, settings)
         if settings is not None:
             # The video stream video_loader_init probed.
             stream: dict[str, object] = vars(self)["video_stream"]
@@ -917,6 +1139,135 @@ class VideoLoader:
         vars(self)["metadata"] = VideoMetadata(
             metadata.width, metadata.height, fps, count
         )
+
+    def _file_timing(self, path: Path) -> _Timing | None:
+        """The file's _Timing where PyAV can read it, else None (logged)."""
+        av = _reader_pyav()
+        if av is None:
+            return None
+        try:
+            return _timing(file_identity(path), path, av)
+        except av.error.FFmpegError as reason:
+            logger.warning("Reading %s's timestamps failed: %s", path, reason)
+            return None
+
+    def _read_timing(self, path: Path, settings: ReadSettings) -> None:
+        """A variable frame rate's metadata: the stored frames' count and their average
+        rate (frames / duration) with their times (Keep), or the count and rate made
+        constant (Make constant). A constant rate keeps the probe's."""
+        timing = self._file_timing(path)
+        av = _reader_pyav()
+        if timing is None or not timing.variable or av is None:
+            return
+        identity = file_identity(path)
+        times = _stored_times(identity, path, av)
+        assert times is not None
+        metadata: VideoMetadata = vars(self)["metadata"]
+        assert times.end is not None
+        if settings.variable is VariableRate.CONSTANT:
+            rate = Fraction(settings.constant_fps or metadata.fps).limit_denominator(
+                1_000_000
+            )
+            self.constant = _constant_table(identity, path, av, rate)
+            fps: float = float(rate)
+            count = len(self.constant)
+        else:
+            self.times = times
+            count = len(times.starts)
+            fps = FrameRate(float(count / times.seconds(times.end)), times)
+        vars(self)["metadata"] = VideoMetadata(
+            metadata.width, metadata.height, fps, count
+        )
+
+    @property
+    def cli_options(self) -> dict[str, object]:
+        """The FFmpeg CLI reader's output options (video_io.cpp FrameIterator): a file
+        whose packets lack timestamps through the fps filter at the FPS output's rate,
+        which FFmpeg would otherwise give at its timestamps' resolution (90000 frames a
+        second for an MPEG-TS); the filter picks each tick's frame, where -fps_mode cfr
+        -r drops the frames after a long still. A variable rate's frames as stored;
+        else none (FFmpeg's constant rate, the stored frames of a constant-rate
+        file)."""
+        path: Path = vars(self)["path"]
+        timing = self._file_timing(path)
+        if timing is None:
+            return {}
+        if isinstance(timing.index, _Unindexed):
+            metadata: VideoMetadata = vars(self)["metadata"]
+            if metadata.fps <= 0:
+                return {}
+            rate = Fraction(metadata.fps).limit_denominator(1_000_000)
+            return {"vf": f"fps={rate}"}
+        return {"fps_mode": "passthrough"} if timing.variable else {}
+
+    def _audio_origin(self) -> float:
+        """Seconds from the file's start (where the audio input's clock starts) to its
+        first video frame's time, 0 where it is unknown."""
+        path: Path = vars(self)["path"]
+        timing = self._file_timing(path)
+        if timing is None or not isinstance(timing.index, FrameIndex):
+            return 0.0
+        if not timing.index.pts:
+            return 0.0
+        return max(float((timing.index.pts[0] - timing.origin) * timing.time_base), 0.0)
+
+    def _span(self, first: int, length: int) -> tuple[Fraction, Fraction] | None:
+        """Frames `first` to first + length - 1's span in seconds from the first video
+        frame: when the first starts and when the last ends; None where the times are
+        unknown (the FFmpeg CLI's constant rate then numbers them)."""
+        path: Path = vars(self)["path"]
+        metadata: VideoMetadata = vars(self)["metadata"]
+        if self.constant is not None:
+            rate = Fraction(metadata.fps)
+            return first / rate, (first + length) / rate
+        timing = self._file_timing(path)
+        if timing is None or not isinstance(timing.index, FrameIndex):
+            return None
+        index = timing.index
+        # A constant rate keeps no times: this run's are made from its index.
+        times = self.times or repaired_times(
+            index.pts, timing.time_base, index.last_duration, timing.track_end
+        )
+        assert times.end is not None
+        if first >= len(times.starts):
+            return None
+        last = first + length
+        end = int(times.starts[last]) if last < len(times.starts) else times.end
+        return times.seconds(int(times.starts[first])), times.seconds(end)
+
+    def range_rate(self, first: int, length: int) -> float:
+        """A Range's FPS output (video_io.cpp load_video): a variable rate kept as stored
+        gives the Range's own times, from its first frame, with the whole video's (one
+        object per file version, _stored_times) for the seek bar; else the video's
+        FPS."""
+        metadata: VideoMetadata = vars(self)["metadata"]
+        times = self.times
+        if times is None or length <= 0 or first >= len(times.starts):
+            return metadata.fps
+        assert times.end is not None
+        last = min(first + length, len(times.starts))
+        base = int(times.starts[first])
+        end = int(times.starts[last]) if last < len(times.starts) else times.end
+        starts = _read_only(np.asarray(times.starts[first:last], np.int64) - base)
+        own = FrameTimes(starts, times.time_base, end - base, whole=times)
+        return FrameRate(float(len(starts) / own.seconds(end - base)), own)
+
+    def range_audio_stream(self, first: int, length: int):
+        """A Range's audio (video_io.cpp load_video): from its first frame's time to the
+        end of its last, by the frames' times where they are known, else at the FPS's
+        constant rate. A Range from frame 0 keeps the audio before the first frame (its
+        `video_start`), so a copy needs no cut at its start."""
+        metadata: VideoMetadata = vars(self)["metadata"]
+        span = self._span(first, length)
+        if span is None:
+            if metadata.fps <= 0:
+                return self.get_audio_stream()
+            return self.get_audio_stream(length / metadata.fps, first / metadata.fps)
+        origin = self._audio_origin()
+        start, end = span
+        if first == 0:
+            return self.get_audio_stream(origin + float(end))
+        return self.get_audio_stream(float(end - start), origin + float(start))
 
     def _formats(
         self,
@@ -1060,12 +1411,22 @@ class VideoLoader:
     def get_audio_stream(self, duration: float | None = None, start: float = 0.0):
         """The file's audio streams, for Save Video's mux; with a `duration` (seconds),
         only that much of them, and from `start` (seconds, the input's -ss) when it is
-        past 0. The mux reads the file the stream's input names (its "filename")."""
+        past 0. The mux reads the file the stream's input names (its "filename"). The
+        stream's `video_start` is when the first video frame read is shown, in seconds
+        on the audio input's own clock (from its -ss, else the file's start): the audio
+        before it is not the video's (an MP4's audio that starts before its video). Its
+        `variable_rate` says the frames are read at a variable rate as stored (Keep)."""
         if start <= 0:
-            return graph().video_audio_stream(globals(), self, duration)
-        path: Path = vars(self)["path"]
-        cut = {"ss": start} if duration is None else {"ss": start, "t": duration}
-        return ffmpeg.input(path, **cut).audio
+            audio = graph().video_audio_stream(globals(), self, duration)
+            audio.video_start = self._audio_origin()
+        else:
+            path: Path = vars(self)["path"]
+            cut = {"ss": start} if duration is None else {"ss": start, "t": duration}
+            audio = ffmpeg.input(path, **cut).audio
+            audio.video_start = 0.0
+        # The frames keep a variable rate: at a fixed FPS the audio would drift.
+        audio.variable_rate = self.times is not None
+        return audio
 
     def frame_count(self) -> int:
         """The number of frames the readers give: exact where PyAV reads the file
@@ -1127,14 +1488,13 @@ class VideoLoader:
     def _count_frames(self) -> tuple[int, bool]:
         path: Path = vars(self)["path"]
         metadata: VideoMetadata = vars(self)["metadata"]
-        av = _reader_pyav()
-        if av is not None:
-            try:
-                index = _counted_index(file_identity(path), path, av)
-            except av.error.FFmpegError as reason:
-                # The reader goes to the CLI too (_pyav_reader).
-                logger.warning("Counting %s's frames by its probe: %s", path, reason)
-            else:
+        if self.constant is not None:
+            return len(self.constant), True
+        if _reader_pyav() is not None:
+            # A failed open is logged, and the reader goes to the CLI too (_pyav_reader).
+            timing = self._file_timing(path)
+            if timing is not None:
+                index = timing.index
                 if isinstance(index, FrameIndex):
                     return len(index.pts), True
                 if index.packets is not None:
@@ -1191,6 +1551,21 @@ class VideoLoader:
         assert settings is not None
         if start < 0:
             raise _before_the_start(start)
+        constant = self.constant
+        if constant is None:
+            frames = self._stored(start, stop)
+        else:
+            # Make constant: the stored frames the frames start to stop - 1 show.
+            numbers = constant[start:stop]
+            if len(numbers) == 0:
+                raise _past_the_end(start, len(constant))
+            frames = _repeating(self._stored(numbers[0], None), numbers)
+        rgb = settings.mode is not VideoMode.PLANES
+        planes = settings.mode is not VideoMode.RGB
+        return _items(frames, rgb, planes)
+
+    def _stored(self, start: int, stop: int | None) -> Iterator[list[object]]:
+        """The stored frames `start` to `stop` - 1 in each of the loader's formats."""
         path: Path = vars(self)["path"]
         legacy = self.legacy_format()
         if self.formats == [legacy] and start == 0:
@@ -1210,9 +1585,7 @@ class VideoLoader:
                 frames = _discarding(frames, start)
         if stop is not None:
             frames = _first(frames, stop - start)
-        rgb = settings.mode is not VideoMode.PLANES
-        planes = settings.mode is not VideoMode.RGB
-        return _items(frames, rgb, planes)
+        return frames
 
 
 class PreviewReader:
@@ -1248,7 +1621,12 @@ class PreviewReader:
 
     def frame(self, n: int) -> np.ndarray:
         """Frame `n` (n >= 0). PyAV falls back to the CLI before its first frame, as
-        stream_items does."""
+        stream_items does. A variable rate made constant shows the stored frame n shows."""
+        constant = self.loader.constant
+        if constant is not None:
+            if n >= len(constant):
+                raise _past_the_end(n, len(constant))
+            n = int(constant[n])
         if self._av is not None:
             try:
                 return self._decoded_frame(self._av, n)
@@ -1265,7 +1643,7 @@ class PreviewReader:
     def _decoded_frame(self, av: ModuleType, n: int) -> np.ndarray:
         if self._container is None:
             self._container = av.open(str(self.path))
-            index = _pyav_index(self.path, self._container, av)
+            index = _pyav_index(self.path)
             if isinstance(index, _Unindexed):
                 raise _UseCliReader(index.reason)
             stream = _video_track(self._container)
@@ -1405,7 +1783,9 @@ def preview_frame(node_id: str, loader: VideoLoader, n: int) -> np.ndarray:
     if n < 0:
         raise _before_the_start(n)
     path: Path = vars(loader)["path"]
-    key = (file_identity(path), loader.preview_format())
+    # A variable rate made constant numbers the frames otherwise.
+    constant = None if loader.constant is None else vars(loader)["metadata"].fps
+    key = (file_identity(path), loader.preview_format(), constant)
     with _previews_lock:
         # The reader is this call's alone until it is kept again.
         reader = _previews.pop(node_id, None)

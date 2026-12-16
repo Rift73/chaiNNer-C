@@ -11,6 +11,7 @@
 #include "backend/backend_manager.hpp"
 
 #include "backend/python_setup.hpp"
+#include "backend/run_event_gate.hpp"
 
 #include "core/app_log.hpp"
 #include "core/json.hpp"
@@ -443,6 +444,16 @@ std::wstring build_backend_env() {
 
 } // namespace
 
+std::string startup_failure_log_line(const BackendStartupInfo& startup) {
+    std::string line = "The backend did not start";
+    // Unsigned, as the window's message shows it (3221225477, not -1073741819)
+    if (startup.exit_code.has_value()) {
+        line += " (exit code " + std::to_string(static_cast<uint32_t>(*startup.exit_code)) + ")";
+    }
+    if (!startup.failure_reason.empty()) line += ": " + startup.failure_reason;
+    return line;
+}
+
 BackendResourcePaths discover_backend_resources(const BackendLaunchOptions& opts) {
     BackendResourcePaths res;
     if (opts.exe_dir.empty()) {
@@ -641,8 +652,10 @@ bool BackendManager::start_run(BackendRunPayloadResult payload, uint64_t documen
             if (sealed_preview_session_ && sealed_preview_session_->stopped) {
                 stopped_preview = std::exchange(sealed_preview_session_, std::nullopt);
             }
+            remember_ended_run_locked();
             active_run_ = {};
             active_run_.valid = true;
+            active_run_.whole_chain = !effective_frame_preview && payload.individual_preview_node.empty();
             active_run_.token = run_token;
             active_run_.document_revision = document_revision;
             active_run_.run_revision = gen;
@@ -762,6 +775,10 @@ std::unordered_map<std::string, RuntimeOutputUpdate> BackendManager::take_runtim
     return std::exchange(runtime_output_updates_, {});
 }
 
+void BackendManager::remember_ended_run_locked() {
+    if (active_run_.whole_chain) remember_ended_run(ended_run_tokens_, active_run_.token);
+}
+
 std::vector<std::string> BackendManager::take_warnings() {
     std::lock_guard lock(state_mutex_);
     return std::exchange(warnings_, {});
@@ -841,8 +858,7 @@ bool BackendManager::request_stop(uint64_t preview_run_revision, std::string& pe
             }
             active_run_.adopted_sources.reset();
         }
-        active_run_.valid = false;
-        active_run_.token.clear();
+        end_run_binding(ended_run_tokens_, active_run_);
         active_run_.event_failure.reset();
         active_run_.reply_settled = true;
         runtime_output_updates_.clear();
@@ -914,6 +930,7 @@ void BackendManager::clear_node_cache(std::string node_id) {
         task.kind = ControlTask::Kind::ClearNodeCache;
         task.cache_clear_ticket = ++next_cache_clear_ticket_;
         pending_source_clears_[node_id] = task.cache_clear_ticket;
+        seek_frame_times_.erase(node_id);
         task.run_port = port;
         task.node_id = std::move(node_id);
         queue_.push_back(std::move(task));
@@ -1568,6 +1585,7 @@ void BackendManager::handle_start(const BackendLaunchOptions& opts) {
         state_.startup.status_i18n_key = "setup.checkingPython";
         state_.startup.status_fallback = "Checking system environment for valid Python...";
         active_run_ = ActiveRunBinding{};
+        ended_run_tokens_.clear();
         sealed_preview_session_.reset();
         backend_supports_broadcast_tokens_ = false;
         backend_supports_lifecycle_tokens_ = false;
@@ -2250,15 +2268,13 @@ void BackendManager::handle_run(ControlTask task) {
                 // Stop owns state_text, error suppression, run_in_flight_, and final transition to Ready
                 // once /kill completes and the worker is ready.
                 if (active_run_.run_revision == task_run_gen) {
-                    active_run_.valid = false;
-                    active_run_.token.clear();
+                    end_run_binding(ended_run_tokens_, active_run_);
                     active_run_.event_failure.reset();
                     active_run_.reply_settled = true;
                 }
             } else if (resp.cancelled) {
                 if (active_run_.run_revision == task_run_gen) {
-                    active_run_.valid = false;
-                    active_run_.token.clear();
+                    end_run_binding(ended_run_tokens_, active_run_);
                     active_run_.event_failure.reset();
                     active_run_.reply_settled = true;
                 }
@@ -2592,6 +2608,7 @@ void BackendManager::handle_stop(const ControlTask& task) {
                 sealed_preview_session_ = std::exchange(stopped_session, std::nullopt);
             }
         }
+        remember_ended_run_locked();
         active_run_ = ActiveRunBinding{};
         active_run_.reply_settled = true;
 
@@ -3818,6 +3835,7 @@ void BackendManager::handle_shutdown_internal() {
         reset_filter_state_locked();
         state_.registered_node_count = 0;
         active_run_ = ActiveRunBinding{};
+        ended_run_tokens_.clear();
         sealed_preview_session_.reset();
         running = (state_.exec_status != ExecutionStatus::Ready);
     }
@@ -4345,21 +4363,18 @@ void BackendManager::handle_sse_event(const SseEvent& ev, uint16_t port) {
         const JsonValue* tok_v = d.find("token");
         const bool has_token = (tok_v != nullptr && tok_v->is_string() && !tok_v->as_string().empty());
         const bool is_broadcast_or_finish = (ev.event == "node-broadcast" || ev.event == "node-finish");
-        if (has_token) {
-            if (!active_run_.valid || tok_v->as_string() != active_run_.token) {
-                return;
-            }
+        const bool token_matches = has_token && active_run_.valid && tok_v->as_string() == active_run_.token;
+        const bool token_of_ended_run = has_token && std::ranges::find(ended_run_tokens_, tok_v->as_string())
+            != ended_run_tokens_.end();
+        if (!takes_run_event(ev.event, active_run_.valid, has_token, token_matches, token_of_ended_run,
+                is_broadcast_or_finish ? backend_supports_broadcast_tokens_ : backend_supports_lifecycle_tokens_)) {
+            return;
+        }
+        if (token_matches) {
             if (is_broadcast_or_finish) {
                 backend_supports_broadcast_tokens_ = true;
             } else {
                 backend_supports_lifecycle_tokens_ = true;
-            }
-        } else {
-            if (!active_run_.valid) {
-                return;
-            }
-            if (is_broadcast_or_finish ? backend_supports_broadcast_tokens_ : backend_supports_lifecycle_tokens_) {
-                return;
             }
         }
 
@@ -4506,7 +4521,8 @@ void BackendManager::handle_sse_event(const SseEvent& ev, uint16_t port) {
                             seek_update_document_revision_ = bound_doc_rev;
                             seek_updates_.clear();
                         }
-                        auto video = read_seek_video(d, outputs->second.count, outputs->second.fps);
+                        auto video = read_seek_video(d, outputs->second.count, outputs->second.fps,
+                            seek_frame_times_[outputs->first]);
                         if (video) video->source_file = outputs->second.source_file;
                         seek_updates_[outputs->first] = {std::move(video), outputs->second.source_file, bound_run_rev, 0};
                     }

@@ -3,7 +3,7 @@
 
 An engine is keyed by the SHA-256 of everything its build reads: the ONNX model's
 bytes, every build setting, the GPU's name and compute capability, the TensorRT
-version and, for a DUAL or DRFT engine, its plugins' code; and by FORMAT_VERSION, the version
+version and, for a DUAL, DRFT or FlashRelay engine, its plugins' code; and by FORMAT_VERSION, the version
 of the record a file holds (a record of another version is never read). Up to
 MEMORY_ENGINES engines and `memory_budget()` bytes are kept in memory, the least
 recently used dropped first; an engine above the budget is not kept. With the TensorRT "Engine Cache" setting on, they
@@ -38,7 +38,7 @@ from sanic.log import logger
 
 from ..compressed_file import Compression, compress, decompress
 from ..onnx.model import OnnxModel, content_digest
-from . import drft, dual
+from . import drft, dual, flashrelay
 from .model import TensorRTEngine
 from .rdual_engine_set import info_from_dict
 
@@ -71,6 +71,14 @@ _DUAL_PLUGIN_SOURCES = (
 _DRFT_PLUGIN_SOURCES = (
     drft.PLUGIN_LIBRARY,
     Path(__file__).with_name("drft_engine_worker.py"),
+)
+# What a FlashRelay engine's build runs besides TensorRT (flashrelay.build_engine's
+# worker, and the vendored converter it imports): the plugin library and every Python
+# file of the converter
+_FLASHRELAY_PLUGIN_SOURCES = (
+    flashrelay.PLUGIN_LIBRARY,
+    Path(__file__).with_name("flashrelay_engine_worker.py"),
+    *sorted(flashrelay.VENDOR.rglob("*.py")),
 )
 
 
@@ -106,6 +114,19 @@ def drft_plugin_identity() -> str:
     return digest.hexdigest()
 
 
+@cache
+def flashrelay_plugin_identity() -> str:
+    """The SHA-256 of FlashRelay's plugin library, its vendored converter and the worker
+    that builds with them."""
+    digest = hashlib.sha256()
+    for source in _FLASHRELAY_PLUGIN_SOURCES:
+        # A build without the library fails (flashrelay.plugin_library), so no engine
+        # is kept under the identity of a missing one.
+        if source.is_file():
+            digest.update(source.read_bytes())
+    return digest.hexdigest()
+
+
 def engine_key(
     model: OnnxModel,
     settings: tuple[object, ...],
@@ -115,7 +136,7 @@ def engine_key(
     plugins: str | None,
 ) -> str:
     """The key of an engine of `model` built with `settings` (every build input) on a
-    GPU, by a TensorRT version, with DUAL's or DRFT's `plugins` identity (None
+    GPU, by a TensorRT version, with DUAL's, DRFT's or FlashRelay's `plugins` identity (None
     otherwise)."""
     digest = hashlib.sha256(content_digest(model))
     digest.update(

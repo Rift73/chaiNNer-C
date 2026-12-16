@@ -17,6 +17,7 @@
 #include "platform/single_instance.hpp"
 #include "platform/update_gate.hpp"
 #include "platform/win32_app.hpp"
+#include "update/build_stamp.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -201,6 +202,11 @@ LONG WINAPI log_unhandled_exception(EXCEPTION_POINTERS* info) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
+// The first line of a start: which program writes app.log, by its version and build.
+void write_start_line(const std::filesystem::path& exe_dir) {
+    cn::app::write_app_log_start(cn::app::update::build_description(cn::app::update::current_build_stamp(exe_dir)));
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE /*prev*/, PWSTR /*cmdline*/, int show_cmd) {
@@ -261,6 +267,7 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE /*prev*/, PWSTR /*cmdline*/, 
         cn::app::set_app_log_path(
             cn::app::resolve_isolated_logs_dir(opts.backend.exe_dir, opts.backend.explicit_storage_dir) / "app.log"
         );
+        write_start_line(opts.backend.exe_dir);
         if (command_line.mode == cn::app::CommandLineMode::Error) {
             cn::app::write_app_log("Command-line arguments refused: " + command_line.error);
             console.write(true, command_line.error);
@@ -303,6 +310,7 @@ int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE /*prev*/, PWSTR /*cmdline*/, 
     cn::app::set_app_log_path(
         cn::app::resolve_isolated_logs_dir(opts.backend.exe_dir, opts.backend.explicit_storage_dir) / "app.log"
     );
+    write_start_line(opts.backend.exe_dir);
     // An update that did not finish keeps the app from starting on a half-swapped install.
     if (const std::optional<int> ended = cn::app::pass_unfinished_update_gate(opts.backend.exe_dir, /*window_session=*/true)) {
         return *ended;

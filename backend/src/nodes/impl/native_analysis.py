@@ -132,21 +132,30 @@ def calculate_ssim(image: np.ndarray, other: np.ndarray) -> float:
     from .native_gaussian import ssim_window
 
     window = ssim_window()
-    maps = [
-        f32(convolve(value, window, 0)[5:-5, 5:-5])
-        for value in (
-            source,
-            second,
-            binary(source, source, 3),
-            binary(second, second, 3),
-            binary(source, second, 3),
-        )
-    ]
-    result = np.empty_like(maps[0])
-    check(
-        _lib.cn_analysis_ssim(*(ptr(value) for value in maps), ptr(result), result.size)
+    values = (
+        source,
+        second,
+        binary(source, source, 3),
+        binary(second, second, 3),
+        binary(source, second, 3),
     )
-    return float(mean(result))
+    # With a side of 10 pixels or fewer the 5-pixel crop leaves nothing: those images
+    # keep the per-map crops, so their result (and any error) stays as it was.
+    if min(source.shape) <= 10:
+        maps = [f32(convolve(value, window, 0)[5:-5, 5:-5]) for value in values]
+        result = np.empty_like(maps[0])
+        check(
+            _lib.cn_analysis_ssim(
+                *(ptr(value) for value in maps), ptr(result), result.size
+            )
+        )
+        return float(mean(result))
+    # The kernel is per element: run it over the whole convolved maps and crop the
+    # result once, instead of copying each of the five maps to its crop.
+    maps = [f32(convolve(value, window, 0)) for value in values]
+    full = np.empty_like(maps[0])
+    check(_lib.cn_analysis_ssim(*(ptr(value) for value in maps), ptr(full), full.size))
+    return float(mean(np.ascontiguousarray(full[5:-5, 5:-5])))
 
 
 def apply_palette(image: np.ndarray, palette: np.ndarray) -> np.ndarray:

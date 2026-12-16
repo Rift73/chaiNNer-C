@@ -6,6 +6,7 @@ from typing import Literal, Union
 import navi
 from api import BaseInput, InputConversion, InputId, InputKind, OutputId
 
+from ...impl.frame_times import FrameRate
 from ...utils.utils import round_half_up
 from .label import LabelStyle, get_default_label_style
 
@@ -81,8 +82,11 @@ class NumberInput(BaseInput):
         hide_trailing_zeros: bool = True,
         label_style: LabelStyle | None = None,
         has_handle: bool = True,
+        keeps_frame_times: bool = False,
     ):
         super().__init__("number", label, kind=kind, has_handle=has_handle)
+        # A frame rate input: a FrameRate keeps its frames' times through enforce.
+        self.keeps_frame_times = keeps_frame_times
         self.precision: int | Literal["unlimited"] = precision
         # controls_step is for increment/decrement arrows.
         self.step: float | int = step if step is not None else _get_step(precision)
@@ -136,7 +140,10 @@ class NumberInput(BaseInput):
         if math.isnan(value):
             raise ValueError("NaN is not a valid number")
 
-        return clamp_number(value, self.precision, self.min, self.max)
+        number = clamp_number(value, self.precision, self.min, self.max)
+        if self.keeps_frame_times and isinstance(value, FrameRate):
+            return FrameRate(number, value.times)
+        return number
 
 
 class SliderInput(NumberInput):

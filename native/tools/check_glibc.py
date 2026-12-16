@@ -16,6 +16,9 @@ when it needs
   CXXABI_ or GCC_ version above those of the C++ runtime that glibc 2.28's
   distributions ship (GCC 8's, the sysroot's: RUNTIME_CEILINGS);
 - libpython: the interpreter provides its symbols as a module loads.
+A tracked prebuilt library (PREBUILT) is judged by its own floor and may need the
+C++ runtimes it lists, up to RUNTIME_CEILINGS; it loads only where the system can
+(the application leaves it out elsewhere).
 The --third-party files (the Electron runtime's; files also under a PATH are
 left out) are listed with their glibc findings alone, which never fail the
 check. Exit status 1 when a file of PATH fails.
@@ -49,6 +52,32 @@ SHARED_RUNTIME_MODULES = frozenset({"_chainner_migraphx.so"})
 RUNTIME_VERSION = re.compile(r"(GLIBCXX|CXXABI|GCC)_(\d+(?:\.\d+)*)")
 RUNTIME_CEILINGS = {"GLIBCXX": (3, 4, 25), "CXXABI": (1, 3, 11), "GCC": (7, 0, 0)}
 LIBPYTHON = re.compile(r"libpython\d")
+BOTH_RUNTIMES = frozenset({"libstdc++.so.6", "libgcc_s.so.1"})
+
+
+@dataclass(frozen=True)
+class Prebuilt:
+    """A tracked library built elsewhere: its glibc floor and the C++ runtimes it
+    links shared, each with its reason."""
+
+    floor: tuple[int, ...]
+    floor_reason: str
+    runtimes: dict[str, str]
+
+
+PREBUILT = {
+    "libflashrelay_trt_plugins.so": Prebuilt(
+        (2, 34),
+        "FlashRelay's converter ships it built against glibc 2.34; the application"
+        " loads it only where the system can (flashrelay.load_plugins), so FlashRelay's"
+        " TensorRT route needs glibc 2.34 and every other part keeps the package's floor",
+        {
+            "libstdc++.so.6": "its plugins are C++ built with the system's runtime,"
+            " which every glibc 2.34 distribution ships",
+            "libgcc_s.so.1": "the C++ runtime's unwinder, shipped with libstdc++",
+        },
+    ),
+}
 
 
 @dataclass
@@ -137,11 +166,11 @@ def problems(
     dependencies: Dependencies,
     floor: tuple[int, ...],
     ours: bool,
-    shared_runtime: bool,
+    shared_runtimes: frozenset[str],
 ) -> list[str]:
     """What keeps a file from loading on every glibc from the floor on (and, for
     our own files, with glibc alone, or with glibc and the floor's C++ runtime
-    for a shared_runtime module)."""
+    for the shared_runtimes a module links shared)."""
     found: list[str] = []
     for library, versions in dependencies.versions.items():
         for version in versions:
@@ -149,11 +178,11 @@ def problems(
                 not GLIBC_VERSION.fullmatch(version) or glibc_key(version) > floor
             ):
                 found.append(f"{library} {version}")
-            elif shared_runtime and runtime_too_new(library, version):
+            elif library in shared_runtimes and runtime_too_new(library, version):
                 found.append(f"{library} {version}")
     for library in dependencies.needed:
         if ours and (
-            (STATIC_RUNTIMES.match(library) and not shared_runtime)
+            (STATIC_RUNTIMES.match(library) and library not in shared_runtimes)
             or LIBPYTHON.match(library)
         ):
             found.append(f"needs {library}")
@@ -188,8 +217,23 @@ def check(files: list[Path], floor: tuple[int, ...], ours: bool) -> int:
         highest = max(glibc, key=glibc_key) if glibc else "no GLIBC_ version"
         needed = " ".join(dependencies.needed) or "nothing"
         print(f"{file}: {highest}; needs {needed}")
+        prebuilt = PREBUILT.get(file.name) if ours else None
+        shared: frozenset[str] = frozenset()
+        if prebuilt is not None:
+            shared = frozenset(prebuilt.runtimes)
+            print(
+                f"  prebuilt, floor glibc {'.'.join(map(str, prebuilt.floor))}:"
+                f" {prebuilt.floor_reason}"
+            )
+            for library, reason in prebuilt.runtimes.items():
+                print(f"  prebuilt, may need {library}: {reason}")
+        elif ours and file.name in SHARED_RUNTIME_MODULES:
+            shared = BOTH_RUNTIMES
         found = problems(
-            dependencies, floor, ours, ours and file.name in SHARED_RUNTIME_MODULES
+            dependencies,
+            floor if prebuilt is None else prebuilt.floor,
+            ours,
+            shared,
         )
         for problem in found:
             print(f"  {'FAIL' if ours else 'note'}: {problem}")
@@ -222,7 +266,10 @@ def main(argv: list[str] | None = None) -> int:
     if failed:
         print(f"{failed} file(s) need more than glibc {args.floor}")
         return 1
-    print(f"every checked file needs glibc {args.floor} or older alone")
+    print(
+        f"every checked file needs glibc {args.floor} or older alone (a tracked"
+        " prebuilt library: its own floor)"
+    )
     return 0
 
 

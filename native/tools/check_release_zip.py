@@ -214,6 +214,19 @@ KNOWN_DRIVE_PATHS = (
 )
 
 
+# Binaries whose compiled-in data holds a few bytes that read as a drive path ("D:\\" and
+# a letter, inside a GPU code section), accepted by SHA-256 only: a rebuilt file is scanned
+# again. Nothing in them names a folder: the matches are 3-4 bytes among random data.
+_FLASHRELAY_WINDOWS_PLUGIN = BACKEND_PREFIX + next(
+    iter(package_files.WINDOWS_ONLY_TRACKED)
+)
+MACHINE_PATH_COINCIDENCES = {
+    _FLASHRELAY_WINDOWS_PLUGIN: (
+        "6c954933e2c9e73f481199981e5dd0233e404881bb905ffc80847c4d9ad8612c"
+    ),
+}
+
+
 def machine_name_patterns(user: str, computer: str) -> list[re.Pattern[bytes]]:
     """This PC's user name as a folder name and its computer name as a word, in any case,
     each as UTF-8 and as UTF-16LE; nothing for an empty name."""
@@ -1004,6 +1017,7 @@ def check_zip(
         name
         for name, data_bytes in read.items()
         if holds_machine_path(data_bytes, machine_names)
+        and MACHINE_PATH_COINCIDENCES.get(name) != package_files.sha(data_bytes)
     )
     check(
         not leaks,
@@ -1022,8 +1036,14 @@ def check_zip(
     )
 
     # Backend: exactly the commit's tracked files plus the build's native binaries
-    blobs = tracked_blobs(repo, commit, "backend/src/")
-    natives = present_native_binaries(repo / "backend/src", blobs)
+    tracked = tracked_blobs(repo, commit, "backend/src/")
+    natives = present_native_binaries(repo / "backend/src", tracked)
+    # The libraries only Linux loads are tracked but not shipped on Windows
+    blobs = {
+        name: blob
+        for name, blob in tracked.items()
+        if name not in package_files.LINUX_ONLY_TRACKED
+    }
     backend = {
         name.removeprefix(BACKEND_PREFIX)
         for name in files
@@ -1043,6 +1063,12 @@ def check_zip(
     check(
         not changed,
         f"[backend-blobs] every tracked backend/src file equals {commit[:12]}'s blob: {changed[:5]}",
+    )
+    check(
+        not backend & package_files.LINUX_ONLY_TRACKED
+        and package_files.WINDOWS_ONLY_TRACKED <= backend,
+        "[system-libraries] the Windows FlashRelay plugin library ships, the Linux one"
+        f" does not: {sorted(backend & package_files.LINUX_ONLY_TRACKED)}",
     )
     required = required_native_binaries(allow_no_tensorrt_plugins)
     shipped = {name for name in backend if name in RELEASE_NATIVE_BINARIES}

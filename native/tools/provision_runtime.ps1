@@ -193,7 +193,7 @@ if ($Relock) {
         'google-re2',  # oracle/reference only (upstream's onnx/load.py imports re2)
         'Sanic-Cors==2.2.0',  # oracle/reference only (upstream's server imports sanic_cors)
         # spandrel: the fork's build (DRFT, DUAL, SST, WSR, GaterV3, SMoSR, FIGSR, GFISRv2), the wheel on its release
-        'spandrel @ https://github.com/Rift73/spandrel/releases/download/v0.4.2-c25/spandrel-0.4.2%2Bc25-py3-none-any.whl#sha256=27ea28912708b60e839f9d4a01baebe3517daf2620dda7bee44b3837a0c64d62',
+        'spandrel @ https://github.com/Rift73/spandrel/releases/download/v0.4.2-c26/spandrel-0.4.2%2Bc26-py3-none-any.whl#sha256=6eba5409e576823e073b01241abfbf072e0de082274ea855f4269216577c076e',
         'spandrel_extra_arches', 'facexlib', 'einops', 'safetensors',
         $OnnxRuntimePin,
         'onnx', 'onnxoptimizer', 'protobuf', 'ncnn==1.0.20260526',

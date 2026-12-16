@@ -9,7 +9,14 @@
 #include "scratch.h"
 #include <math.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
 #if defined(_M_X64) || defined(__x86_64__)
 #include <xmmintrin.h>
 #endif
@@ -590,48 +597,188 @@ static void independent_dither_range(void *context, size_t begin, size_t end) {
     }
 }
 
-/* Uniform diffusion channels have independent histories and may run in
-   parallel. Palette distances couple channels, so a palette scan stays ordered. */
-static void diffuse_group(dither_job *job, size_t channel, size_t c) {
-    size_t row_size = (job->width + 4) * c;
-    float *memory = job->error_memory + channel * (job->width + 4) * 3;
-    float *rows[3] = {memory, memory + row_size, memory + 2 * row_size};
-    for (size_t y = 0; y < job->height; ++y) {
-        float *old = rows[0]; rows[0] = rows[1]; rows[1] = rows[2]; rows[2] = old;
-        memset(rows[2], 0, row_size * sizeof(float));
+/* Error diffusion keeps the serial scan's order of float additions into every cell of
+   the error image: a row's pixel x runs once the row above has finished pixel x + 4 (at least), so
+   the rows above have added all their contributions (taps reach two columns and two rows)
+   to every cell this pixel reads or writes, and no two rows touch the same cell at the same
+   time. Rows are claimed in order, so the row a worker waits for is always running.
+   A worker that has to wait spins briefly, then sleeps on the wave's condition variable
+   until a row publishes progress: a sleeping worker leaves its core to the worker it waits
+   for, also when that worker was preempted on another core. */
+#if defined(_M_X64) || defined(__x86_64__)
+#define wave_pause() _mm_pause()
+#else
+#define wave_pause() ((void)0)
+#endif
+#define WAVE_STRIDE 16
+/* Pixels the row above must have finished before a pixel runs: 5 are needed, the rest keeps
+   rows far enough apart that a worker rarely waits. */
+#define WAVE_LAG 64
+#define WAVE_SPINS 4096
+#define WAVE_WORKERS 4
+/* Error rows kept: row y reads error row y and adds into y + 1 and y + 2, and at most
+   WAVE_WORKERS rows run at once, so WAVE_WORKERS + 2 rows are live; a slot is cleared for its
+   next row only after the row that last read it has finished. */
+#define WAVE_RING (WAVE_WORKERS + 4)
+typedef struct {
+    const dither_job *job;
+    float *errors;
+    _Atomic size_t *progress;
+    _Atomic size_t next_row;
+    /* Workers asleep in wave_wait; a row that publishes progress wakes them only when
+       this is nonzero. */
+    _Atomic unsigned int sleepers;
+#ifdef _WIN32
+    SRWLOCK lock;
+    CONDITION_VARIABLE advanced;
+#else
+    pthread_mutex_t lock;
+    pthread_cond_t advanced;
+#endif
+    size_t row_size;
+} diffusion_wave;
+
+/* Sleeps until *above reaches need. The sleeper count and the progress are both
+   sequentially consistent: either this worker sees the new progress, or the publisher
+   sees the sleeper and wakes it under the lock, after this worker began to wait. */
+static size_t wave_wait(diffusion_wave *wave, _Atomic size_t *above, size_t need) {
+    size_t seen;
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&wave->lock);
+    atomic_fetch_add(&wave->sleepers, 1);
+    while ((seen = atomic_load(above)) < need)
+        SleepConditionVariableSRW(&wave->advanced, &wave->lock, INFINITE, 0);
+    atomic_fetch_sub(&wave->sleepers, 1);
+    ReleaseSRWLockExclusive(&wave->lock);
+#else
+    pthread_mutex_lock(&wave->lock);
+    atomic_fetch_add(&wave->sleepers, 1);
+    while ((seen = atomic_load(above)) < need) pthread_cond_wait(&wave->advanced, &wave->lock);
+    atomic_fetch_sub(&wave->sleepers, 1);
+    pthread_mutex_unlock(&wave->lock);
+#endif
+    return seen;
+}
+
+/* Waits until *row reaches need: a short spin, then sleep. Returns the progress seen. */
+static size_t wave_await(diffusion_wave *wave, _Atomic size_t *row, size_t need) {
+    size_t seen = atomic_load_explicit(row, memory_order_acquire);
+    for (unsigned int spins = 0; seen < need; ++spins) {
+        if (spins >= WAVE_SPINS) return wave_wait(wave, row, need);
+        wave_pause();
+        seen = atomic_load_explicit(row, memory_order_acquire);
+    }
+    return seen;
+}
+
+static void wave_publish(diffusion_wave *wave, _Atomic size_t *mine, size_t done) {
+    atomic_store(mine, done);
+    if (!atomic_load(&wave->sleepers)) return;
+#ifdef _WIN32
+    AcquireSRWLockExclusive(&wave->lock);
+    WakeAllConditionVariable(&wave->advanced);
+    ReleaseSRWLockExclusive(&wave->lock);
+#else
+    pthread_mutex_lock(&wave->lock);
+    pthread_cond_broadcast(&wave->advanced);
+    pthread_mutex_unlock(&wave->lock);
+#endif
+}
+
+static void diffuse_pixel(const dither_job *job, size_t y, size_t x, float *const rows[3]) {
+    float color[4], nearest[4], error[4];
+    size_t c = job->channels, offset = (y * job->width + x) * c, error_x = (x + 2) * c;
+    for (size_t k = 0; k < c; ++k) {
+        color[k] = job->src[offset + k] + rows[0][error_x + k];
+        if (job->palette_count) color[k] = job->channels > 1 && nan_bits(color[k]) ? 0 : clip(color[k]);
+    }
+    if (job->palette_count) nearest_palette(job, color, nearest);
+    else for (size_t k = 0; k < c; ++k) {
+        float value = color[k] * job->factor;
+        value = job->channels == 1 ? floorf(value + 0.5f) : vector_round(value);
+        value *= job->inverse;
+        nearest[k] = job->channels > 1 && isnan(value) ? 0 : clip(value);
+    }
+    for (size_t k = 0; k < c; ++k) {
+        job->out[offset + k] = nearest[k]; error[k] = color[k] - nearest[k];
+    }
+    for (size_t t = 0; t < tap_counts[job->algorithm]; ++t) {
+        const diffusion_tap *tap = taps[job->algorithm] + t;
+        size_t xx = tap->x < 0 ? x + 2 - (size_t)(-tap->x) : x + 2 + (size_t)tap->x;
+        for (size_t k = 0; k < c; ++k)
+            rows[tap->y][xx * c + k] += error[k] * tap->weight;
+    }
+}
+
+static void diffuse_rows(void *context, size_t begin, size_t end) {
+    diffusion_wave *wave = context;
+    const dither_job *job = wave->job;
+    (void)begin; (void)end;
+    for (;;) {
+        size_t y = atomic_fetch_add(&wave->next_row, 1);
+        if (y >= job->height) return;
+        float *rows[3] = {wave->errors + y % WAVE_RING * wave->row_size,
+                          wave->errors + (y + 1) % WAVE_RING * wave->row_size,
+                          wave->errors + (y + 2) % WAVE_RING * wave->row_size};
+        if (y + 2 >= WAVE_RING) {
+            /* The slot of error row y + 2 last held row y + 2 - WAVE_RING's errors. */
+            wave_await(wave, wave->progress + (y + 2 - WAVE_RING) * WAVE_STRIDE, job->width);
+            memset(rows[2], 0, wave->row_size * sizeof(float));
+        }
+        _Atomic size_t *above = y ? wave->progress + (y - 1) * WAVE_STRIDE : NULL;
+        _Atomic size_t *mine = wave->progress + y * WAVE_STRIDE;
+        size_t seen = 0;
         for (size_t x = 0; x < job->width; ++x) {
-            float color[4], nearest[4], error[4];
-            size_t offset = (y * job->width + x) * job->channels + channel, error_x = (x + 2) * c;
-            for (size_t k = 0; k < c; ++k) {
-                color[k] = job->src[offset + k] + rows[0][error_x + k];
-                if (job->palette_count) color[k] = job->channels > 1 && nan_bits(color[k]) ? 0 : clip(color[k]);
+            if (above) {
+                size_t need = x + WAVE_LAG < job->width ? x + WAVE_LAG : job->width;
+                if (seen < need) seen = wave_await(wave, above, need);
             }
-            if (job->palette_count) nearest_palette(job, color, nearest);
-            else for (size_t k = 0; k < c; ++k) {
-                float value = color[k] * job->factor;
-                value = job->channels == 1 ? floorf(value + 0.5f) : vector_round(value);
-                value *= job->inverse;
-                nearest[k] = job->channels > 1 && isnan(value) ? 0 : clip(value);
-            }
-            for (size_t k = 0; k < c; ++k) {
-                job->out[offset + k] = nearest[k]; error[k] = color[k] - nearest[k];
-            }
-            for (size_t t = 0; t < tap_counts[job->algorithm]; ++t) {
-                const diffusion_tap *tap = taps[job->algorithm] + t;
-                size_t xx = tap->x < 0 ? x + 2 - (size_t)(-tap->x) : x + 2 + (size_t)tap->x;
-                for (size_t k = 0; k < c; ++k)
-                    rows[tap->y][xx * c + k] += error[k] * tap->weight;
-            }
+            diffuse_pixel(job, y, x, rows);
+            if ((x & 15) == 15 || x + 1 == job->width) wave_publish(wave, mine, x + 1);
         }
     }
 }
 
-static void diffusion_range(void *context, size_t begin, size_t end) {
-    dither_job *job = (dither_job *)context;
-    for (size_t channel = begin; channel < end; ++channel)
-        diffuse_group(job, channel, 1);
+/* All channels of a pixel run together: uniform channels keep their own error rows and the
+   same arithmetic as alone, and palette distances couple the channels anyway. */
+static cn_status diffuse_channels(const dither_job *job) {
+    size_t row_size = (job->width + 4) * job->channels;
+    if (row_size > SIZE_MAX / sizeof(float) / WAVE_RING ||
+        job->height > SIZE_MAX / (WAVE_STRIDE * sizeof(size_t)))
+        return CN_SIZE_OVERFLOW;
+    diffusion_wave wave = {0};
+    wave.job = job; wave.row_size = row_size;
+    wave.errors = calloc(WAVE_RING * row_size, sizeof(float));
+    wave.progress = calloc(job->height * WAVE_STRIDE, sizeof(size_t));
+    if (!wave.errors || !wave.progress) {
+        free(wave.errors); free((void *)wave.progress);
+        return CN_ALLOCATION_FAILED;
+    }
+#ifdef _WIN32
+    InitializeSRWLock(&wave.lock);
+    InitializeConditionVariable(&wave.advanced);
+#else
+    if (pthread_mutex_init(&wave.lock, NULL)) {
+        free(wave.errors); free((void *)wave.progress);
+        return CN_ALLOCATION_FAILED;
+    }
+    if (pthread_cond_init(&wave.advanced, NULL)) {
+        pthread_mutex_destroy(&wave.lock);
+        free(wave.errors); free((void *)wave.progress);
+        return CN_ALLOCATION_FAILED;
+    }
+#endif
+    size_t workers = job->height * job->width >= 65536 ? cn_parallel_capacity() : 1;
+    if (workers > WAVE_WORKERS) workers = WAVE_WORKERS;
+    if (workers < 1) workers = 1;
+    cn_status status = cn_parallel_for(workers, 1, diffuse_rows, &wave);
+#ifndef _WIN32
+    pthread_cond_destroy(&wave.advanced);
+    pthread_mutex_destroy(&wave.lock);
+#endif
+    free(wave.errors); free((void *)wave.progress);
+    return status;
 }
-
 /* The rectangular traversal adapts zhang_hilbert 0.1.1, src/core.rs and
    src/arb.rs (MIT option), Copyright 2017 yvt. The full notice is included
    in chainner_native.LICENSE.txt. The state is local to each invocation;
@@ -989,13 +1136,8 @@ CN_EXPORT cn_status cn_neighborhood_dither(const float *src, float *out,
     if (w > SIZE_MAX - 4 || w + 4 > SIZE_MAX / sizeof(float) / c / 3) {
         free(job.tree); free(job.palette); return CN_SIZE_OVERFLOW;
     }
-    size_t row_size = (w + 4) * c;
-    float *memory = calloc(row_size * 3, sizeof(float));
-    if (!memory) { free(job.tree); free(job.palette); return CN_ALLOCATION_FAILED; }
-    job.error_memory = memory;
-    if (palette) diffuse_group(&job, 0, c);
-    else status = cn_parallel_for(c, h * w >= 16384 ? 1 : c, diffusion_range, &job);
-    free(memory); free(job.tree); free(job.palette);
+    status = diffuse_channels(&job);
+    free(job.tree); free(job.palette);
     return status;
 }
 
@@ -1093,9 +1235,5 @@ CN_EXPORT cn_status cn_neighborhood_palette_apply(const float *src, float *out,
     if (mode == 3) return riemersma(&job, history_length, decay_ratio);
     if (w > SIZE_MAX - 4 || w + 4 > SIZE_MAX / sizeof(float) / c / 3)
         return CN_SIZE_OVERFLOW;
-    job.error_memory = calloc((w + 4) * c * 3, sizeof(float));
-    if (!job.error_memory) return CN_ALLOCATION_FAILED;
-    diffuse_group(&job, 0, c);
-    free(job.error_memory);
-    return CN_OK;
+    return diffuse_channels(&job);
 }

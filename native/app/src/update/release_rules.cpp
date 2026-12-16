@@ -132,6 +132,14 @@ Version parse_version(std::string_view text) {
     throw std::runtime_error("Invalid version '" + std::string(text) + "'");
 }
 
+std::string build_description(const BuildStamp& build) {
+    std::string text = build.tree.empty() || build.date.empty() ? "build made outside git"
+                                                                : "build " + build.tree.substr(0, 12) + " of " + build.date;
+    if (build.dirty) text += ", with uncommitted changes";
+    if (!build.packaged) text += ", not a packaged release";
+    return text;
+}
+
 bool is_development_build(const BuildStamp& build) {
     return !build.packaged || build.dirty || build.tree.empty() || build.date.empty();
 }

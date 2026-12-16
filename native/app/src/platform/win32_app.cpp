@@ -1641,6 +1641,9 @@ void Win32App::present_startup_failure_if_needed() {
             return;
         }
     } else {
+        // The message box is the only other report of these (a failed Python install is logged where it fails);
+        // the backend's own output stays in its log.
+        write_app_log(startup_failure_log_line(startup));
         std::string title;
         std::string body;
         if (startup.spawn_error) {

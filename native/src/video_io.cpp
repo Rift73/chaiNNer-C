@@ -318,17 +318,22 @@ struct PipeCloser {
     explicit PipeCloser(O p):pipe(std::move(p)) {}
 };
 
-// A failed graph must leave the frames already handed to FFmpeg just as the
-// original writer's buffered-pipe EOF did. This is not successful completion:
-// it never runs the audio mux. Only a stalled encoder is terminated. Closing a
+// How long an encoder whose run ended early gets, after its end of input, to encode the
+// frames it holds (an encoder's look-ahead) and close its file, before it is terminated
+// (WriterResource::end_seconds, which a test shortens).
+constexpr double encoder_end_seconds=120;
+
+// A run that ended early leaves the frames already handed to FFmpeg just as the
+// original writer's buffered-pipe EOF did: FFmpeg gets its end of input and closes
+// its file. Only a stalled encoder is terminated. Closing a
 // BufferedWriter can itself block, so native ownership includes its close
 // worker and an unconditional GIL-free join; a worker is never detached.
-void abort_writer(const O&p) {
+void abort_writer(const O&p,double seconds) {
     if(truth(py::module_::import("sys").attr("is_finalizing")())) {
         // A new GIL-acquiring thread cannot start safely during finalization.
         abort_process(p);return;
     }
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(seconds));
     auto state=std::make_shared<PipeCloser>(p.attr("stdin"));
     std::exception_ptr error;
     auto remember=[&](){if(!error)error=std::current_exception();};
@@ -421,7 +426,7 @@ void abort_writer(const O&p) {
 }
 
 // Own only processes created by this writer; never a process merely assigned
-// by an external caller. Abandonment stops the owned encoder but never muxes.
+// by an external caller. abort() ends the owned encoder and leaves its file as it is.
 // FFmpeg's stderr (errors only: -loglevel error) drains on a daemon thread into its last
 // 4 KiB, so the encoder never blocks on a full pipe. The thread reads its own duplicate
 // of the pipe, which no other cleanup closes, and ends when FFmpeg exits.
@@ -462,23 +467,19 @@ class WriterResource {
 public:
     O process=py::none();
     O size=py::none();
-    // The writer's temporary file (Writer.target): Stop deletes it, never another file.
-    O target=py::none();
+    // The file FFmpeg writes (writer_open): never deleted once it holds a frame.
+    O file=py::none();
+    // A weak reference to the node's context, whose run warnings reach the user (save_video).
+    O context=py::none();
     EncoderLog log;
     bool completed=false;
     bool aborted=false;
+    bool ended=false; // writer_end ran
+    double end_seconds=encoder_end_seconds;
     void abort() {
         if(completed || aborted)return;
         aborted=true;
-        // The encoder holds the temporary file open, so it ends first.
-        O t=target; target=py::none();
-        try {
-            if(!process.is_none()) {O p=process; process=py::none(); abort_writer(p);}
-        } catch(...) {
-            if(!t.is_none())t.attr("abandon")();
-            throw;
-        }
-        if(!t.is_none())t.attr("abandon")();
+        if(!process.is_none()) {O p=process; process=py::none(); abort_writer(p,end_seconds);}
     }
     ~WriterResource() {
         if(!Py_IsInitialized())return;
@@ -491,6 +492,59 @@ std::shared_ptr<WriterResource> resource(const O&self) {
     if(py::hasattr(self,"_native_video_resource"))return self.attr("_native_video_resource").cast<std::shared_ptr<WriterResource>>();
     auto owned=std::make_shared<WriterResource>();
     self.attr("_native_video_resource")=py::cast(owned); return owned;
+}
+// Tells the user `message` as a run warning through the node's context, or logs it once the
+// context is gone (or the writer has none).
+void tell(const py::dict&g,const std::shared_ptr<WriterResource>&state,const O&message) {
+    O context=state->context.is_none()?O(py::none()):O(state->context());
+    if(context.is_none())global(g,"logger").attr("warning")(message);
+    else context.attr("warn")(message);
+}
+// The first of <name><suffix><ext> beside `final`, then <name>-2<suffix><ext>, -3 and so on,
+// that `take` claims: take raises FileExistsError for a name in use, and any other error of
+// take propagates.
+template<class Take> O claim_beside(const py::dict&g,const O&final,const char*suffix,Take take) {
+    O parts=global(g,"os").attr("path").attr("splitext")(final);
+    for(int n=1;n<=10000;++n) {
+        O name=n==1?O(py::str("{}{}{}").attr("format")(parts[py::int_(0)],suffix,parts[py::int_(1)]))
+                   :O(py::str("{}-{}{}{}").attr("format")(parts[py::int_(0)],n,suffix,parts[py::int_(1)]));
+        try {take(name);return name;}
+        catch(const py::error_already_set&e) {if(!e.matches(PyExc_FileExistsError))throw;}
+    }
+    graphpy::raise(PyExc_FileExistsError,fmt("No free name beside {}",final));
+}
+// The files that writers of this process claimed (claim_file) and still write or finish: a
+// completed run never renames its video onto another writer's file (writer_close).
+py::set&claimed() {
+    static py::set*names=new py::set();
+    return *names;
+}
+// `path` when no file is there, else the first free name beside it (<name>-2<ext>, -3 and so
+// on), created empty so that no other writer takes it.
+O claim_file(const py::dict&g,const O&path) {
+    O name=claim_beside(g,path,"",[](const O&name){builtin("open")(name,"xb").attr("close")();});
+    claimed().add(name);
+    return name;
+}
+// Gives up the writer's claim on its file (claimed) once its video is finished or kept.
+void release_claim(const std::shared_ptr<WriterResource>&state) {
+    if(!state->file.is_none())claimed().attr("discard")(state->file);
+}
+// Whether the file at `path` is one another writer claimed (not `own`). Compared by file identity
+// (os.path.samefile: the volume and file id on Windows, device and inode elsewhere), so a name
+// that differs only in letter case on a file system that ignores case is the same file; the
+// claimed names are created at the claim, so each exists while it is claimed.
+bool claimed_by_another(const py::dict&g,const O&path,const O&own) {
+    if(claimed().size()==0)return false;
+    O os=global(g,"os");
+    if(!truth(os.attr("path").attr("exists")(path)))return false;
+    // A copy: other threads' writers claim and release while the stat calls let go of the GIL.
+    for(py::handle h:py::list(claimed())) {
+        O name=py::reinterpret_borrow<O>(h);
+        if(!equal(name,own) && truth(os.attr("path").attr("exists")(name)) && truth(os.attr("path").attr("samefile")(name,path)))
+            return true;
+    }
+    return false;
 }
 // Starts FFmpeg for frames of width x height. With launch false it only makes the
 // command, so a run of one chosen frame (save_video.py Writer.save_frame) fails where the
@@ -507,9 +561,13 @@ bool writer_open(const py::dict&g,const O&self,const O&width,const O&height,bool
             fmt("The \"{}\" encoder requires an even-number frame resolution.",self.attr("encoder").attr("value")));
     try {
         // Frames are piped as the writer's pipe_format (save_video.py): gbrp16le RGB or the
-        // planes' own format, with the planes' colour tags (Writer.input_options).
-        py::dict input=dict({{"format",py::str("rawvideo")},{"pix_fmt",self.attr("pipe_format")},
-            {"s",py::str("{}x{}").attr("format")(width,height)},{"r",self.attr("fps")},{"loglevel",py::str("error")}});
+        // planes' own format, with the planes' colour tags (Writer.input_options). Frames with
+        // their own times (Writer.frame_times) go as NUT packets that carry them (TimedPipe),
+        // which hold the format and size; the others as rawvideo at the FPS.
+        py::dict input=self.attr("frame_times").is_none()
+            ?dict({{"format",py::str("rawvideo")},{"pix_fmt",self.attr("pipe_format")},
+                {"s",py::str("{}x{}").attr("format")(width,height)},{"r",self.attr("fps")},{"loglevel",py::str("error")}})
+            :dict({{"format",py::str("nut")},{"loglevel",py::str("error")}});
         for(auto item:py::dict(self.attr("input_options")))input[item.first]=item.second;
         O stream=call(global(g,"ffmpeg").attr("input"),py::make_tuple("pipe:"),input);
         O output=stream.attr("output");
@@ -517,13 +575,19 @@ bool writer_open(const py::dict&g,const O&self,const O&width,const O&height,bool
         if(params.contains("loglevel"))
             graphpy::raise(PyExc_TypeError,fmt("{} got multiple values for keyword argument 'loglevel'",function_label(output)));
         params["loglevel"]="error";
+        if(launch) {
+            // FFmpeg writes the video under the first free name of the path's own (the path,
+            // else <name>-2<ext>, ...; save_video.py claim_video_file): what is on the disk at
+            // any moment plays as far as it got.
+            O file=global(g,"claim_video_file")(self.attr("save_path"));
+            resource(self)->file=file;params["filename"]=file;
+        }
         // Save Video's colour options (save_video.py Writer.colour_options), in place.
         self.attr("colour_options")(params,width,height);
         stream=call(output,py::tuple(),params).attr("overwrite_output")();
         O global_args=stream.attr("global_args");
         stream=call(global_args,star_arguments(global_args,self.attr("global_params")));
         if(!launch)return true;
-        resource(self)->target=self.attr("target");
         O process=stream.attr("run_async")(py::arg("pipe_stdin")=true,py::arg("pipe_stdout")=false,
             py::arg("pipe_stderr")=true,py::arg("cmd")=self.attr("ffmpeg_env").attr("ffmpeg"));
         auto state=resource(self);state->process=process;state->completed=false;
@@ -534,6 +598,13 @@ bool writer_open(const py::dict&g,const O&self,const O&width,const O&height,bool
         self.attr("out")=process;
         return true;
     } catch(const py::error_already_set&e) {
+        // FFmpeg got no frame, so the file it was given holds none.
+        auto state=resource(self);
+        if(!state->file.is_none()) {
+            O file=state->file,os=global(g,"os");
+            release_claim(state);state->file=py::none();
+            if(truth(os.attr("path").attr("exists")(file)))os.attr("remove")(file);
+        }
         if(!e.matches(PyExc_Exception))throw;
         GraphHandledException handled(e);
         global(g,"logger").attr("warning")("Failed to open video writer",py::arg("exc_info")=e.value());
@@ -622,7 +693,12 @@ void writer_frame(const py::dict&g,const O&self,const O&image,const O&prepared) 
     O frame=prepared.is_none()?O(self.attr("payload")(image)):O(prepared.attr("result")());
     if(!self.attr("out").is_none() && !self.attr("out").attr("stdin").is_none()) {
         O write=self.attr("out").attr("stdin").attr("write"),payload=frame_payload(g,frame);
-        try {write_frame_payload(write,payload);}
+        O timed=self.attr("timed_pipe");
+        try {
+            if(timed.is_none())write_frame_payload(write,payload);
+            // The frame as NUT: its packet, after the header at the first frame.
+            else for(py::handle chunk:timed.attr("packets")(payload))write_frame_payload(write,py::reinterpret_borrow<O>(chunk));
+        }
         catch(const py::error_already_set&e) {raise_if_encoder_stopped(self,e);throw;}
     }
     else fail(PyExc_RuntimeError,"Failed to open video writer");
@@ -633,6 +709,17 @@ O audio_source(const O&self) {return self.attr("audio").attr("node").attr("kwarg
 // Where Load Video's audio stream starts (its input's -ss, video.py get_audio_stream: a
 // Range from Start > 0), in seconds; 0 for audio read from the file's start.
 O audio_start(const O&audio) {return audio.attr("node").attr("kwargs").attr("get")("ss",py::int_(0));}
+// The audio as the mux reads it: shifted so that its time of the source's first video frame
+// (its video_start, video.py get_audio_stream; 0 when it has none) is the video's start,
+// by the input's -itsoffset, which a copy keeps.
+O aligned_audio(const py::dict&g,const O&audio) {
+    const double shift=py::getattr(audio,"video_start",py::float_(0.0)).cast<double>();
+    if(shift==0.0)return audio;
+    py::dict kwargs(audio.attr("node").attr("kwargs"));
+    O filename=kwargs.attr("pop")("filename");
+    kwargs["itsoffset"]=py::float_(-shift);
+    return call(global(g,"ffmpeg").attr("input"),py::make_tuple(filename),kwargs).attr("audio");
+}
 py::list audio_streams(const py::dict&g,const O&self) {
     // The audio streams of the audio's source file, as ffprobe reports them.
     O probe=global(g,"ffmpeg").attr("probe")(audio_source(self),py::arg("cmd")=self.attr("ffmpeg_env").attr("ffprobe"));
@@ -662,20 +749,30 @@ py::dict audio_options(const py::dict&g,const O&self,const O&settings) {
     } else if(equal(settings,member(g,"AudioSettings","TRANSCODE"))) {
         p["acodec"]="aac";p["b:a"]="320k";
     }
-    if(truth(self.attr("faststart")))p["movflags"]="faststart"; // save_video moved it here.
+    if(truth(self.attr("faststart")))p["movflags"]="faststart"; // the encode pass wrote a fragmented file
     p["loglevel"]="error"; // FFmpeg's stderr is then its error alone, which a failed mux reports.
     return p;
 }
-// The target holding the finished video: the writer's own, or the audio mux's.
-O mux_audio(const py::dict&g,const O&self) {
+// The video at `source` with the audio, written through a temporary file of `dest`: that
+// target, uncommitted, or None when there is no audio to carry. `early`: the run ended before
+// the video did, so the audio is cut to the video's length.
+O mux_audio(const py::dict&g,const O&self,const O&source,const O&dest,bool early) {
     // chaiNNer's own FFmpeg muxes the audio after the video (upstream chaiNNer v0.25.1).
     // Auto copies the audio and, when the container cannot hold the copy, transcodes it
     // as Transcode does. Audio the mux cannot carry fails the run instead of leaving a
     // silent video (upstream chaiNNer #3331); a source without audio has none to carry.
-    O target=self.attr("target");
-    if(self.attr("audio").is_none())return target;
+    if(self.attr("audio").is_none())return py::none();
     O container=self.attr("container"),settings=self.attr("audio_settings");
-    O path=self.attr("save_path"),os=global(g,"os"),ffmpeg=global(g,"ffmpeg"),logger=global(g,"logger");
+    O os=global(g,"os"),ffmpeg=global(g,"ffmpeg"),logger=global(g,"logger");
+    // An early end with frame times (Writer.early_end) gives its last frame its duration and
+    // cuts the audio at that frame's end; else -shortest ends the output with the video.
+    O end=early?O(self.attr("early_end")()):O(py::none());
+    auto options=[&](const O&chosen) {
+        py::dict p=audio_options(g,self,chosen);
+        if(!end.is_none()) {p["bsf:v"]=end[py::int_(0)];p["t"]=end[py::int_(1)];}
+        else if(early)p["shortest"]=py::none();
+        return p;
+    };
     O auto_settings=member(g,"AudioSettings","AUTO");
     O start=audio_start(self.attr("audio"));
     if(equal(settings,auto_settings) && cmp(start,py::int_(0),Py_GT)) {
@@ -711,17 +808,16 @@ O mux_audio(const py::dict&g,const O&self) {
             break;
         }
     }
-    py::dict params=audio_options(g,self,settings); // A WebM Copy raises before the mux.
+    py::dict params=options(settings); // A WebM Copy raises before the mux.
     bool transcode_on_failure=equal(settings,auto_settings) && equal(params["acodec"],py::str("copy"));
-    if(!truth(os.attr("path").attr("exists")(target.attr("temp")))) {logger.attr("error")(fmt("Video file not found at {}",path));return target;}
-    // The mux writes a second temporary file of the same path, which replaces the video at the commit.
-    O av=global(g,"atomic_target")(path);
+    // The mux writes a temporary file of dest, which replaces the file there at the commit.
+    O av=global(g,"atomic_target")(dest);
     try {
         logger.attr("debug")(fmt("Attempting to process audio from: {}",self.attr("audio")));
-        O video=ffmpeg.attr("input")(target.attr("temp"));
+        O video=ffmpeg.attr("input")(source),audio=aligned_audio(g,self.attr("audio"));
         bool muxed=false;
         for(;;) {
-            O output=call(ffmpeg.attr("output"),py::make_tuple(video,self.attr("audio"),av.attr("temp")),params).attr("overwrite_output")();
+            O output=call(ffmpeg.attr("output"),py::make_tuple(video,audio,av.attr("temp")),params).attr("overwrite_output")();
             try {ffmpeg.attr("run")(output,py::arg("cmd")=self.attr("ffmpeg_env").attr("ffmpeg"),py::arg("capture_stdout")=true,py::arg("capture_stderr")=true);muxed=true;break;}
             catch(const py::error_already_set&e) {
                 if(!e.matches(ffmpeg.attr("Error").ptr()))throw;
@@ -731,15 +827,7 @@ O mux_audio(const py::dict&g,const O&self) {
                 py::list streams=audio_streams(g,self);
                 if(streams.empty()) {
                     logger.attr("warning")(fmt("The audio source has no audio stream, so the video is saved without audio: {}",audio_source(self)));
-                    if(truth(self.attr("faststart"))) {
-                        // The encode pass left faststart to the mux: the video alone gets it.
-                        O alone=ffmpeg.attr("output")(video,av.attr("temp"),py::arg("vcodec")="copy",
-                            py::arg("format")=container.attr("muxer"),py::arg("movflags")="faststart",
-                            py::arg("loglevel")="error").attr("overwrite_output")();
-                        ffmpeg.attr("run")(alone,py::arg("cmd")=self.attr("ffmpeg_env").attr("ffmpeg"),py::arg("capture_stdout")=true,py::arg("capture_stderr")=true);
-                        muxed=true;
-                    }
-                    break;
+                    break; // finish_video finishes the video alone
                 }
                 O codec=streams[0].attr("get")("codec_name","unknown");
                 O ext=container.attr("value");
@@ -751,10 +839,10 @@ O mux_audio(const py::dict&g,const O&self) {
                     graphpy::raise(PyExc_RuntimeError,py::str("Save Video could not transcode the {} audio to {} for the .{} file. FFmpeg: {}").attr("format")(codec,params["acodec"],ext,message));
                 }
             }
-            params=audio_options(g,self,member(g,"AudioSettings","TRANSCODE"));transcode_on_failure=false;
+            params=options(member(g,"AudioSettings","TRANSCODE"));transcode_on_failure=false;
         }
-        if(!muxed) {av.attr("abandon")();return target;}
-        if(truth(os.attr("path").attr("exists")(av.attr("temp")))) {target.attr("abandon")();return av;}
+        if(!muxed) {av.attr("abandon")();return py::none();}
+        if(truth(os.attr("path").attr("exists")(av.attr("temp"))))return av;
         graphpy::raise(PyExc_RuntimeError,fmt("Expected output file not created: {}",av.attr("temp")));
     } catch(const py::error_already_set&e) {
         GraphHandledException handled(e);
@@ -765,48 +853,196 @@ O mux_audio(const py::dict&g,const O&self) {
 // Moves `source` to a free name beside `final`: <name><suffix><ext>, else <name>-2<suffix><ext>,
 // -3 and so on; it never replaces a file. None when the move fails, and the file stays at source.
 O keep_beside(const py::dict&g,const O&source,const O&final,const char*suffix) {
-    O os=global(g,"os"),parts=os.attr("path").attr("splitext")(final);
+    O os=global(g,"os");
     const bool windows=equal(py::module_::import("sys").attr("platform"),py::str("win32"));
-    for(int n=1;n<=10000;++n) {
-        O name=n==1?O(py::str("{}{}{}").attr("format")(parts[py::int_(0)],suffix,parts[py::int_(1)]))
-                   :O(py::str("{}-{}{}{}").attr("format")(parts[py::int_(0)],n,suffix,parts[py::int_(1)]));
-        try {
+    try {
+        return claim_beside(g,final,suffix,[&](const O&name) {
             // os.rename replaces a file on POSIX, where a hard link fails on an existing name instead.
             if(windows)os.attr("rename")(source,name);
             else {os.attr("link")(source,name);os.attr("remove")(source);}
-            return name;
-        } catch(const py::error_already_set&e) {
-            if(e.matches(PyExc_FileExistsError))continue;
-            GraphHandledException handled(e);
-            global(g,"logger").attr("warning")(fmt("Could not keep the video as {}",name),py::arg("exc_info")=e.value());
-            return py::none();
-        }
+        });
+    } catch(const py::error_already_set&e) {
+        GraphHandledException handled(e);
+        global(g,"logger").attr("warning")(fmt("Could not keep the video {} beside the path",source),py::arg("exc_info")=e.value());
+        return py::none();
     }
-    return py::none();
+}
+// A temporary file's owner deletes it when it is freed: an owner never freed keeps it.
+void keep_alive(const O&owner) {
+    static py::list*held=new py::list();
+    held->append(owner);
 }
 // The finished encode at `source`, kept after a failure that came after FFmpeg exited 0:
-// moved beside the path (keep_beside), or left at source when that fails, and never deleted
-// later. Raises error's type with its text and the sentence `kept` naming where it is.
+// moved beside the path (keep_beside; left where it is without a suffix), or left at source
+// when that fails, and never deleted later. Raises error's type with its text and the
+// sentence `kept` naming where it is.
 [[noreturn]] void keep_encode(const py::dict&g,const std::shared_ptr<WriterResource>&state,const O&owner,const O&source,
     const O&final,const char*suffix,const char*kept,const py::error_already_set&error) {
-    O name=keep_beside(g,source,final,suffix);
+    O name=suffix?keep_beside(g,source,final,suffix):py::none();
     if(name.is_none()) {
         name=source;
-        // The temporary file's owner deletes it when it is freed: an owner never freed keeps it.
-        static py::list*held=new py::list();
-        held->append(owner);
+        keep_alive(owner);
     }
-    state->target=py::none();state->completed=true;
+    state->completed=true;
+    release_claim(state);
     O text=py::str("{} {}").attr("format")(builtin("str")(error.value()),py::str(kept).attr("format")(name));
     py::error_already_set original=error;
-    py::raise_from(original,error.type().ptr(),text.cast<std::string>().c_str());
+    // ffmpeg.Error is made from FFmpeg's command and output, not a message: its note goes on a
+    // RuntimeError raised from it.
+    PyObject*type=error.matches(global(g,"ffmpeg").attr("Error").ptr())?PyExc_RuntimeError:error.type().ptr();
+    py::raise_from(original,type,text.cast<std::string>().c_str());
     throw py::error_already_set();
+}
+// A completed run's finished video (`finished`'s temporary file) that cannot go onto `path` (its
+// rename was refused, or another writer of this process writes that file, `why` saying which):
+// kept under FFmpeg's own name when that is not the path, else under the next free name beside
+// it, and the user is told. The name it is under.
+O keep_refused(const py::dict&g,const std::shared_ptr<WriterResource>&state,const O&finished,const O&file,const O&path,
+    const O&why) {
+    O os=global(g,"os"),logger=global(g,"logger"),source=finished.attr("temp"),kept=py::none();
+    if(!equal(file,path)) {
+        try {os.attr("replace")(source,file);kept=file;}
+        catch(const py::error_already_set&e) {
+            if(!e.matches(PyExc_OSError))throw;
+            GraphHandledException handled(e);
+            logger.attr("warning")(fmt("Could not keep the finished video as {}",file),py::arg("exc_info")=e.value());
+        }
+    }
+    if(kept.is_none())kept=keep_beside(g,source,path,"");
+    if(kept.is_none()) {kept=source;keep_alive(finished);}
+    tell(g,state,py::str("Save Video saved the finished video as {}: {} could not be replaced {}.").attr("format")(kept,path,why));
+    return kept;
+}
+// Removes FFmpeg's own file once the finished video is at `kept`. One that another program holds
+// open stays, and the user is told.
+void drop_encode(const py::dict&g,const std::shared_ptr<WriterResource>&state,const O&file,const O&kept) {
+    O os=global(g,"os");
+    if(equal(file,kept) || !truth(os.attr("path").attr("exists")(file)))return;
+    try {os.attr("remove")(file);}
+    catch(const py::error_already_set&e) {
+        if(!e.matches(PyExc_OSError))throw;
+        GraphHandledException handled(e);
+        global(g,"logger").attr("warning")(fmt("Could not remove {}",file),py::arg("exc_info")=e.value());
+        // Windows's sharing violation (ERROR_SHARING_VIOLATION, 32) is a file another program
+        // holds open; any other error is told as the system gives it.
+        const bool held=equal(py::getattr(e.value(),"winerror",py::none()),py::int_(32));
+        O why=held?O(py::str("because another program has it open")):O(py::str("({})").attr("format")(e.value()));
+        tell(g,state,py::str("The finished video is at {}; {}, FFmpeg's copy of it, could not be removed {}.").attr("format")(kept,file,why));
+    }
+}
+// The video alone at `source` as the finished file at `dest`, written through a temporary file
+// of dest: that target, uncommitted, or None when source is dest and already finished. The
+// fragmented MP4 or MOV of the encode pass (Writer.faststart) gets its index in front by a
+// stream copy; any other file is moved. `early`: a run that ended early, whose last frame gets its
+// own duration by the copy where it has frame times (Writer.early_end).
+O finish_video(const py::dict&g,const O&self,const O&source,const O&dest,bool early=false) {
+    const bool fragmented=truth(self.attr("faststart"));
+    O end=early?O(self.attr("early_end")()):O(py::none());
+    if(!fragmented && end.is_none() && equal(source,dest))return py::none();
+    O out=global(g,"atomic_target")(dest);
+    try {
+        if(fragmented || !end.is_none()) {
+            O ffmpeg=global(g,"ffmpeg");
+            py::dict p=dict({{"vcodec",py::str("copy")},{"format",self.attr("container").attr("muxer")}});
+            if(fragmented)p["movflags"]="faststart";
+            p["loglevel"]="error";
+            if(!end.is_none())p["bsf:v"]=end[py::int_(0)];
+            O copy=call(ffmpeg.attr("output"),py::make_tuple(ffmpeg.attr("input")(source),out.attr("temp")),p).attr("overwrite_output")();
+            ffmpeg.attr("run")(copy,py::arg("cmd")=self.attr("ffmpeg_env").attr("ffmpeg"),py::arg("capture_stdout")=true,py::arg("capture_stderr")=true);
+        } else global(g,"os").attr("replace")(source,out.attr("temp"));
+    } catch(const py::error_already_set&e) {
+        GraphHandledException handled(e);
+        out.attr("abandon")(); // A failed copy can leave FFmpeg's partial output behind.
+        throw;
+    }
+    return out;
+}
+// The video frames in `file` as ffprobe counts its packets; None when it does not say.
+O video_frames(const py::dict&g,const O&self,const O&file) {
+    O probe=global(g,"ffmpeg").attr("probe")(file,py::arg("cmd")=self.attr("ffmpeg_env").attr("ffprobe"),
+        py::arg("select_streams")="v:0",py::arg("count_packets")=py::none());
+    py::list streams=probe[py::str("streams")];
+    if(streams.empty())return py::int_(0);
+    O count=O(streams[0]).attr("get")("nb_read_packets");
+    return count.is_none()?count:builtin("int")(count);
+}
+// The video at `file` of a run that ended early, finished in place as a completed run's is, with
+// the audio cut to the video's length, and the user told where it is (`count`: its frames, None
+// when not known). A failure tells the user the file was left as FFmpeg wrote it, and raises.
+void finish_ended(const py::dict&g,const O&self,const std::shared_ptr<WriterResource>&state,const O&file,const O&count) {
+    O logger=global(g,"logger"),audio_error=py::none(),finished=py::none();
+    try {
+        if(!self.attr("audio").is_none()) {
+            try {finished=mux_audio(g,self,file,file,true);}
+            catch(const py::error_already_set&e) {
+                if(!e.matches(PyExc_Exception))throw;
+                GraphHandledException handled(e);
+                logger.attr("warning")("Save Video could not add the audio to the video of a run that ended early",py::arg("exc_info")=e.value());
+                audio_error=e.value();
+            }
+        }
+        const bool audio=!finished.is_none();
+        if(!audio)finished=finish_video(g,self,file,file,true);
+        if(!finished.is_none())finished.attr("commit")();
+        O frames=count.is_none()?O(py::str("the frames"))
+            :O(py::str(equal(count,py::int_(1))?"the {} frame":"the {} frames").attr("format")(count));
+        O sound=py::str("");
+        if(audio)sound=py::str(", with the audio cut to the video's length");
+        else if(!audio_error.is_none())sound=py::str(", without the audio, which could not be added ({})").attr("format")(audio_error);
+        tell(g,state,py::str("Save Video saved {} rendered before the run ended as {}{}.").attr("format")(frames,file,sound));
+    } catch(const py::error_already_set&e) {
+        if(!e.matches(PyExc_Exception))throw;
+        GraphHandledException handled(e);
+        O sound=audio_error.is_none()?O(py::str("")):O(py::str(", without the audio"));
+        tell(g,state,py::str("Save Video could not finish the video rendered before the run ended ({}): it was left as FFmpeg wrote it{} at {}.").attr("format")(e.value(),sound,file));
+        throw;
+    }
+}
+// The chain's cleanup, which runs whatever ended the run. A run that ended before Save Video's
+// close (another node failed, a frame's write failed, Stop) keeps the video rendered so far:
+// FFmpeg gets its end of input and closes its file, which is finished (finish_ended) under the
+// name FFmpeg wrote it under, so it never replaces a file that was at the path before the run.
+// A file that is empty, or that ffprobe shows to hold no frame, is removed. An error ending
+// FFmpeg (a dead encoder's pipe that still held bytes, a refused termination) is raised after
+// the finishing of what it wrote.
+void writer_end(const py::dict&g,const O&self) {
+    auto state=resource(self);
+    if(state->completed || state->ended)return;
+    state->ended=true;
+    std::exception_ptr ending,finishing;
+    try {state->abort();}
+    catch(...) {ending=std::current_exception();}
+    O file=state->file,os=global(g,"os"),logger=global(g,"logger");
+    try {
+        if(!file.is_none() && truth(os.attr("path").attr("exists")(file))) {
+            if(equal(os.attr("path").attr("getsize")(file),py::int_(0)))os.attr("remove")(file);
+            else {
+                // A count ffprobe cannot give (no ffprobe beside a user's FFmpeg, a file it
+                // cannot read) leaves the video to be finished all the same.
+                O count=py::none();
+                try {count=video_frames(g,self,file);}
+                catch(const py::error_already_set&e) {
+                    if(!e.matches(PyExc_Exception))throw;
+                    GraphHandledException handled(e);
+                    logger.attr("warning")(fmt("Could not count the frames of {}",file),py::arg("exc_info")=e.value());
+                }
+                if(equal(count,py::int_(0)))os.attr("remove")(file);
+                else finish_ended(g,self,state,file,count);
+            }
+        }
+    } catch(...) {finishing=std::current_exception();}
+    release_claim(state);
+    if(ending)std::rethrow_exception(ending);
+    if(finishing)std::rethrow_exception(finishing);
 }
 void writer_close(const py::dict&g,const O&self) {
     auto state=resource(self);
-    if(state->completed || state->aborted)return; // Completion/mux occurs once; abort never commits.
-    O target=self.attr("target"),finished=py::none();
+    if(state->completed || state->aborted)return; // Completion/mux occurs once; an ended run's video is writer_end's.
+    O path=self.attr("save_path"),os=global(g,"os"),finished=py::none();
+    // FFmpeg's file: the name writer_open claimed, or the path for a caller-supplied process.
+    O file=state->file.is_none()?O(path):state->file;
     bool encoded=false; // FFmpeg wrote the whole video: a later failure keeps its file.
+    const char*stage="encode"; // then "audio", "video" (finish_video) and "commit"
     try {
         if(!self.attr("out").is_none()) {
             if(!self.attr("out").attr("stdin").is_none()) {
@@ -823,25 +1059,63 @@ void writer_close(const py::dict&g,const O&self) {
             if(truth(message))global(g,"logger").attr("warning")(fmt("FFmpeg: {}",message));
             encoded=true;
         }
-        // The finished video replaces the file at the path at once (a writer given no frame has none).
-        finished=mux_audio(g,self);
-        // After an encode, a failed rename leaves the finished video for the catch below to keep.
-        if(truth(global(g,"os").attr("path").attr("exists")(finished.attr("temp"))))
-            finished.attr(encoded?"commit_or_keep":"commit")();
+        // The finished video replaces the file at the path at once (a writer given no frame has
+        // none); a path whose rename is refused keeps it beside (keep_refused). The run is then
+        // complete, and FFmpeg's file, when it has another name, goes (drop_encode).
+        if(encoded) {
+            stage="audio";finished=mux_audio(g,self,file,path,false);
+            stage="video";if(finished.is_none())finished=finish_video(g,self,file,path);
+            O kept=path;
+            if(!finished.is_none()) {
+                stage="commit";
+                if(!equal(file,path) && claimed_by_another(g,path,file))
+                    kept=keep_refused(g,state,finished,file,path,py::str("because another Save Video node is writing it"));
+                else {
+                    try {finished.attr("commit_or_keep")();}
+                    catch(const py::error_already_set&e) {
+                        if(!e.matches(PyExc_OSError))throw;
+                        GraphHandledException handled(e);
+                        global(g,"logger").attr("warning")(fmt("Could not replace {}",path),py::arg("exc_info")=e.value());
+                        // The rename's access refusal (EACCES, a PermissionError) is a file held open: one the
+                        // path's check refuses (a folder, a read-only file) failed before the encode. Any other
+                        // error is told as the system gives it.
+                        kept=keep_refused(g,state,finished,file,path,e.matches(PyExc_PermissionError)
+                            ?O(py::str("because another program has it open")):O(py::str("({})").attr("format")(e.value())));
+                    }
+                }
+            }
+            state->completed=true;
+            release_claim(state);
+            drop_encode(g,state,file,kept);
+            return;
+        }
     } catch(const py::error_already_set&e) {
         GraphHandledException handled(e);
         // After FFmpeg exited 0, the encode outlives the failure: a failed audio mux keeps the
-        // video without audio, a failed rename the finished video, each beside the path.
-        if(encoded) {
-            const bool muxing=finished.is_none();
-            O owner=muxing?target:finished,source=owner.attr("temp");
-            if(truth(global(g,"os").attr("path").attr("exists")(source)))
-                keep_encode(g,state,owner,source,self.attr("save_path"),muxing?".no-audio":".new",
-                    muxing?"The encoded video was kept without audio as {}.":"The finished video was kept as {}.",e);
+        // video without audio beside the path, a failed copy pass FFmpeg's file where it is, any
+        // other failed commit the finished video where it is.
+        if(encoded && !state->completed) {
+            const bool committing=std::string(stage)=="commit";
+            O source=committing?O(finished.attr("temp")):file;
+            if(truth(os.attr("path").attr("exists")(source))) {
+                if(committing)keep_encode(g,state,finished,source,path,nullptr,"The finished video was kept as {}.",e);
+                if(std::string(stage)=="audio") {
+                    // The video alone is finished in place first (a fragmented MP4 or MOV gets
+                    // its index in front); if that fails too, it is kept as FFmpeg wrote it.
+                    try {
+                        O alone=finish_video(g,self,file,file);
+                        if(!alone.is_none())alone.attr("commit")();
+                    } catch(const py::error_already_set&f) {
+                        if(!f.matches(PyExc_Exception))throw;
+                        GraphHandledException unfinished(f);
+                        global(g,"logger").attr("warning")("Save Video could not finish the encoded video without audio",py::arg("exc_info")=f.value());
+                    }
+                    keep_encode(g,state,py::none(),source,path,".no-audio","The encoded video was kept without audio as {}.",e);
+                }
+                keep_encode(g,state,py::none(),source,path,nullptr,"The encoded video was kept as {}.",e);
+            }
         }
-        // Otherwise a failure deletes the temporary file, never the file at the path; one FFmpeg
-        // still holds open goes when the chain's cleanup ends FFmpeg.
-        target.attr("abandon")();
+        // Otherwise FFmpeg's file stays for the chain's cleanup (writer_end), which finishes it.
         throw;
     }
     state->completed=true;
@@ -905,8 +1179,9 @@ O save_video(const py::dict&g,const O&context,O unused,const O&directory,const O
     O filename=py::str("{}.{}").attr("format")(name,container.attr("ext"));
     O path=div(directory,filename).attr("resolve")();
     path.attr("parent").attr("mkdir")(py::arg("parents")=true,py::arg("exist_ok")=true);
-    // FFmpeg writes a temporary file in the folder, renamed onto the path at a successful close;
-    // its .tmp name picks no muxer, so the extension's is named.
+    // FFmpeg writes the path itself when it is free, else a free name beside it (writer_open),
+    // which the finished video replaces the path from at a successful close (writer_close).
+    // The target is the path's check before the encode.
     O target=global(g,"atomic_target")(builtin("str")(path));
     // A file the rename cannot replace fails now, not after the encode; one Load Video's Preview
     // holds open says so, as nothing else in the error tells it is this chain's own input.
@@ -919,22 +1194,23 @@ O save_video(const py::dict&g,const O&context,O unused,const O&directory,const O
         py::raise_from(original,PyExc_PermissionError,text.cast<std::string>().c_str());
         throw py::error_already_set();
     }
-    py::tuple options=output_options(g,target.attr("temp"),container,encoder,preset,crf,fps,simplicity,additional);
+    py::tuple options=output_options(g,builtin("str")(path),container,encoder,preset,crf,fps,simplicity,additional);
     py::dict params=options[0].cast<py::dict>();
     py::list globals=options[1].cast<py::list>();
-    // With audio, the mux writes the final file, which had no faststart while the encode
-    // pass rewrote its own file for one: an MP4's or MOV's faststart moves to the mux.
-    // A user's own -movflags stays in the encode pass.
-    const bool faststart=!audio.is_none() && equal(params["movflags"],py::str("faststart"))
+    // An MP4 or MOV is written fragmented, so that the file plays as far as it got whenever the
+    // encode stops; the pass that finishes it (the audio mux, else finish_video's copy) gives
+    // it faststart. A user's own -movflags stays in the encode pass, which then has no such pass.
+    const bool faststart=equal(params["movflags"],py::str("faststart"))
         && graphpy::contains(py::make_tuple(member(g,"VideoFormat","MP4"),member(g,"VideoFormat","MOV")),container);
-    if(faststart)params.attr("pop")("movflags");
+    if(faststart)params["movflags"]="frag_keyframe+empty_moov";
     O writer=global(g,"Writer")(py::arg("container")=container,py::arg("encoder")=encoder,py::arg("fps")=fps,
         py::arg("audio")=audio,py::arg("audio_settings")=audio_settings,py::arg("save_path")=builtin("str")(path),
         py::arg("output_params")=params,py::arg("global_params")=globals,
         py::arg("ffmpeg_env")=global(g,"FFMpegEnv").attr("get_integrated")(context.attr("storage_dir")),
         py::arg("target")=target,py::arg("settings")=settings,py::arg("faststart")=faststart);
-    auto state=resource(writer);
-    context.attr("add_cleanup")(py::cpp_function([state](){state->abort();}));
+    // The writer holds the context weakly: the context holds the cleanup, which holds the writer.
+    resource(writer)->context=py::module_::import("weakref").attr("ref")(context);
+    context.attr("add_cleanup")(py::cpp_function([g,writer](){writer_end(g,writer);}));
     O iterate=py::cpp_function([writer](const O&frame){writer.attr("write_frame")(frame);});
     O complete=py::cpp_function([writer](){writer.attr("close")();});
     // The collector carries its writer: Save Video's commit phase writes a
@@ -970,6 +1246,14 @@ class FrameIterator {
             if(!scale.is_none())options["vf"]=py::str("scale={}").attr("format")(scale);
             py::dict input_options=format_.attr("input_options");
             output=call(global(globals_,"ffmpeg").attr("input"),py::make_tuple(loader_.attr("path")),input_options)[py::getattr(loader_,"video_selector",py::str("v:0"))].attr("output");
+        }
+        // How the loader's file gives its frames (video.py cli_options): at a constant rate
+        // for a file without usable timestamps, so FFmpeg never emits at their resolution
+        // (90000 for a TS), or as stored. Its filter goes before the scale filter.
+        for(auto item:py::dict(loader_.attr("cli_options"))) {
+            O key=py::reinterpret_borrow<O>(item.first),value=py::reinterpret_borrow<O>(item.second);
+            if(equal(key,py::str("vf")) && options.contains("vf"))value=py::str("{},{}").attr("format")(value,options["vf"]);
+            options[key]=value;
         }
         options["loglevel"]="error";
         process_=call(output,py::make_tuple("pipe:"),options)
@@ -1160,15 +1444,14 @@ O load_video(const py::dict&g,const O&context,const O&path,const O&ranged,const 
         // frames. IndexedFrames still stops at actual EOF.
         O read_last=exact_count?builtin("min")(last,sub(count,py::int_(1))):last;
         length=builtin("max")(py::int_(0),sub(add(read_last,py::int_(1)),first));
-        // The audio of the frames read, so the mux copies no more of it:
-        // from Start / fps for their count / fps. An End past an estimated count (no
-        // exact_frame_count) cuts it at End, as the CLI's frames can pass the estimate
-        // (audio past the end is not there to copy); an End within the count reads to End
-        // either way.
-        O frames=length;
-        audio=cmp(fps,py::int_(0),Py_GT)
-            ?O(loader.attr("get_audio_stream")(div(frames,fps),div(first,fps)))
-            :O(loader.attr("get_audio_stream")());
+        // The audio of the frames read, so the mux copies no more of it: from the first
+        // frame's time to the end of the last (video.py range_audio_stream). An End past an
+        // estimated count (no exact_frame_count) cuts it at End, as the CLI's frames can
+        // pass the estimate (audio past the end is not there to copy); an End within the
+        // count reads to End either way.
+        audio=loader.attr("range_audio_stream")(first,length);
+        // The Range's own rate: its frames' times from its first (video.py range_rate).
+        fps=loader.attr("range_rate")(first,length);
         if(equal(first,last)) {
             chosen=first;
             // The frame of a one-frame run is decoded once when the Preview shows it as the
@@ -1211,7 +1494,8 @@ O load_video(const py::dict&g,const O&context,const O&path,const O&ranged,const 
 } // namespace
 
 void cn_bind_video_io(pybind11::module_&m) {
-    py::class_<WriterResource,std::shared_ptr<WriterResource>>(m,"_VideoWriterResource").def("abort",&WriterResource::abort);
+    py::class_<WriterResource,std::shared_ptr<WriterResource>>(m,"_VideoWriterResource").def("abort",&WriterResource::abort)
+        .def_readwrite("end_seconds",&WriterResource::end_seconds);
     py::class_<FrameIterator,std::shared_ptr<FrameIterator>>(m,"_VideoFrames")
         .def("__iter__",[](const std::shared_ptr<FrameIterator>&s){return s;})
         .def("__next__",&FrameIterator::next).def("close",&FrameIterator::close);
@@ -1224,7 +1508,7 @@ void cn_bind_video_io(pybind11::module_&m) {
         py::arg("globals"),py::arg("loader"),py::arg("format")=py::none());
     m.def("video_container_encoders",&container_encoders);m.def("video_encoder_formats",&encoder_formats);
     m.def("video_simple_format",&simple_format);m.def("video_writer_start",&writer_start);m.def("video_writer_frame",&writer_frame);
-    m.def("video_writer_close",&writer_close);
+    m.def("video_writer_close",&writer_close);m.def("video_claim_file",&claim_file);
     m.def("video_writer_check",&writer_check);m.def("video_output_options",&output_options);
     m.def("video_load",&load_video);m.def("video_save",&save_video);
 }

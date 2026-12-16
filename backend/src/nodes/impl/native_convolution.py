@@ -65,7 +65,9 @@ def _spatial_lanes() -> int | None:
     return float32_lanes(mode) if mode == "AVX2" else None
 
 
-def convolve(image: np.ndarray, kernel: object, padding: object) -> np.ndarray:
+def convolve(
+    image: np.ndarray, kernel: object, padding: object, out: np.ndarray | None = None
+) -> np.ndarray:
     source, channels = _image(image)
     if not isinstance(kernel, np.ndarray) or kernel.ndim != 2 or not kernel.size:
         raise ValueError("Convolution kernel must be a nonempty two-dimensional array")
@@ -100,7 +102,18 @@ def convolve(image: np.ndarray, kernel: object, padding: object) -> np.ndarray:
         coefficients = np.require(kernel, dtype=np.float32, requirements=["C", "A"])
     height, width = (size + padding * 2 for size in source.shape[:2])
     shape = (height, width) if channels == 1 else (height, width, channels)
-    result = np.empty(shape, np.float32)
+    # A caller-owned buffer of the result's exact shape saves the fresh allocation.
+    if (
+        out is not None
+        and out.shape == shape
+        and out.dtype == np.float32
+        and out.flags.c_contiguous
+        and out.flags.writeable
+        and not np.shares_memory(out, source)
+    ):
+        result = out
+    else:
+        result = np.empty(shape, np.float32)
     check(
         _lib.cn_convolution_spatial(
             ptr(source),

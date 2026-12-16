@@ -18,14 +18,17 @@ constexpr UINT_PTR kFrameSeekStepTimer = 0x7418;
 constexpr UINT kFrameSeekStepEndDelayMs = 400;
 
 int64_t frame_after_control(const FrameSeekTarget& target, int64_t frame, FrameSeekControl control, bool wide) {
-    const int64_t skip = wide ? 10 : std::max(int64_t{1}, round_seek_frame(target.video->fps));
     switch (control) {
         case FrameSeekControl::First: return 0;
         case FrameSeekControl::Last: return target.video->frame_count - 1;
-        case FrameSeekControl::BackSecond: frame -= skip; break;
+        case FrameSeekControl::BackSecond:
+            frame = wide ? frame - 10 : seek_second_step(*target.video, frame, false);
+            break;
         case FrameSeekControl::Prev: --frame; break;
         case FrameSeekControl::Next: ++frame; break;
-        case FrameSeekControl::ForwardSecond: frame += skip; break;
+        case FrameSeekControl::ForwardSecond:
+            frame = wide ? frame + 10 : seek_second_step(*target.video, frame, true);
+            break;
         default: break;
     }
     return clamp_seek_frame(frame, target.video);

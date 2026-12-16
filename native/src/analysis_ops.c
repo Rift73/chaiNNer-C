@@ -4,6 +4,7 @@
 #include "cn_crt_math.h"
 #include "run_kernels.h"
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -202,7 +203,17 @@ typedef struct palette_job {
     const float *image, *palette;
     float *out;
     size_t levels, channels;
+    atomic_int invalid; /* set to 1 (only) by the validation pass */
 } palette_job;
+
+static void palette_validate_range(void *context, size_t begin, size_t end) {
+    palette_job *j = (palette_job *)context;
+    for (size_t p = begin; p < end; ++p)
+        if (palette_index(j->image[p], j->levels) >= j->levels) {
+            atomic_store_explicit(&j->invalid, 1, memory_order_relaxed);
+            return;
+        }
+}
 
 static void palette_range(void *context, size_t begin, size_t end) {
     palette_job *j = (palette_job *)context;
@@ -231,9 +242,11 @@ CN_EXPORT cn_status cn_analysis_palette(const float *image, const float *palette
     if ((a < c + output_bytes && c < a + source_bytes) ||
         (b < c + output_bytes && c < b + palette_bytes)) return CN_INVALID_ARGUMENT;
     /* Validate before dispatch: malformed float indices never reach a read. */
-    for (size_t p = 0; p < pixels; ++p)
-        if (palette_index(image[p], levels) >= levels) return CN_INVALID_ARGUMENT;
-    palette_job job = {image, palette, out, levels, channels};
+    palette_job job = {image, palette, out, levels, channels, 0};
+    cn_status status = cn_parallel_for(pixels, 16384, palette_validate_range, &job);
+    if (status != CN_OK) return status;
+    /* cn_parallel_for has returned: every chunk's store is visible here. */
+    if (atomic_load_explicit(&job.invalid, memory_order_relaxed)) return CN_INVALID_ARGUMENT;
     return cn_parallel_for(pixels, 16384, palette_range, &job);
 }
 

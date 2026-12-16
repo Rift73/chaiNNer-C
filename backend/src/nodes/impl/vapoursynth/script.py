@@ -61,6 +61,9 @@ class VideoClip:
     label: str = ""
     # Set by a node that evaluated the clip in its run (Load Clip).
     shown: ClipShown | None = None
+    # Its frames' durations differ, under a constant clip rate (Frames to Clip of
+    # frames with their times).
+    varies: bool = False
 
 
 def one_clip(clip: VideoClip, where: str) -> str:

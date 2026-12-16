@@ -53,6 +53,9 @@ struct BackendResourcePaths {
 // Never searches cwd, parent directories, environment variables, PATH, or remote URLs.
 BackendResourcePaths discover_backend_resources(const BackendLaunchOptions& opts);
 
+// The app.log line of a start that failed: its reason, and the backend's exit code when one was read.
+std::string startup_failure_log_line(const BackendStartupInfo& startup);
+
 using AutomaticSourceTickets = std::unordered_map<std::string, uint64_t>;
 
 // Read-only view of a verified, run-correlated "node-broadcast" SSE event.
@@ -388,6 +391,8 @@ private:
         std::shared_ptr<const ExecutionFailure> event_failure;
         bool reply_settled = false;
         BackendPreviewMode preview_mode = BackendPreviewMode::Ordinary;
+        // A whole chain's /run (no frame or node preview), whose token is remembered once it ends.
+        bool whole_chain = false;
         // An ordinary /run can create handles while running. It is eligible for retention only after sealing.
         std::optional<PreviewSessionLease> preview_candidate;
         bool release_preview_on_reply = false;
@@ -411,8 +416,15 @@ private:
     uint64_t run_generation_ = 0;
     uint64_t dep_mutation_generation_ = 0;
     ActiveRunBinding active_run_;
+    // The tokens of this backend's last whole-chain runs that ended (run_event_gate.hpp), whose run warnings are
+    // still shown; cleared when the backend starts again.
+    std::deque<std::string> ended_run_tokens_;
+    // Remembers active_run_'s token when it is a whole chain's run (before the binding is cleared or replaced).
+    void remember_ended_run_locked();
     uint64_t seek_update_document_revision_ = 0;
     std::unordered_map<std::string, SeekVideoUpdate> seek_updates_;
+    // read_seek_video's frame times by node id, for the broadcasts that carry only their key.
+    std::unordered_map<std::string, SeekFrameTimes> seek_frame_times_;
     std::unordered_map<std::string, RuntimeOutputUpdate> runtime_output_updates_;
     std::vector<std::string> warnings_;
     std::optional<PreviewSessionLease> sealed_preview_session_;

@@ -905,7 +905,7 @@ int64_t displayed_seek_frame(const FrameSeekTarget& target, const UiChromeState&
 }
 
 std::string seek_timecode_label(const FrameSeekTarget& target, int64_t frame) {
-    return target.video ? format_seek_timecode(frame, target.video->fps) : "-:--:--.---";
+    return target.video ? format_seek_timecode(frame, *target.video) : "-:--:--.---";
 }
 
 TextShaper& ui_text_measurer();
@@ -1152,8 +1152,9 @@ TypeTagView output_tag_view(const NodeCardState::Output::Tag& tag, bool long_tex
         return {.text = tag.text, .align = TextAlign::Left, .ellipsis = TextEllipsisMode::None,
             .punctuation = tag.kind == Tag::Kind::Path ? Punctuation::Before : Punctuation::After};
     }
+    // A tag the row cannot hold whole ends in an ellipsis, never cut inside its text (1280x72 for 1280x720).
     return {.text = tag.text, .align = TextAlign::Left,
-        .ellipsis = long_text && !tag.tooltip().empty() ? TextEllipsisMode::CssEnd : TextEllipsisMode::None};
+        .ellipsis = long_text ? TextEllipsisMode::CssEnd : TextEllipsisMode::None};
 }
 
 size_t collect_input_tags(std::array<TypeTagView, 3>& tags, const InputSchema& input,

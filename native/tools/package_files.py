@@ -54,6 +54,14 @@ NATIVE_BINARIES = frozenset(
     }
 )
 OPTIONAL_NATIVE_BINARIES = frozenset({"nodes/impl/pytorch/vosr2_qkv.dll"})
+# FlashRelay's TensorRT plugin library is tracked once per system (the repository keeps
+# both), and each package carries only the one its system loads
+# (nodes/impl/tensorrt/flashrelay.py: PLUGIN_LIBRARY picks by sys.platform): the Windows
+# package leaves out the Linux library, the Linux package the Windows one (forge.config.js,
+# postPackage). The Windows library is a tracked native binary that ships as a tracked file.
+FLASHRELAY_PLUGINS = "vendor/flashrelay_tensorrt/flashrelay_convert/plugins/bin/"
+WINDOWS_ONLY_TRACKED = frozenset({FLASHRELAY_PLUGINS + "flashrelay_trt_plugins.dll"})
+LINUX_ONLY_TRACKED = frozenset({FLASHRELAY_PLUGINS + "libflashrelay_trt_plugins.so"})
 # A package without the plugin has no VOSR TensorRT backends, so packaging refuses it
 # unless this variable is exactly "1" (native/MAINTAINING.md, section 8).
 ALLOW_NO_VOSR_PLUGIN = "CHAINNER_C_PACKAGE_WITHOUT_VOSR_PLUGIN"
@@ -350,12 +358,13 @@ def git_snapshot(project: Path) -> tuple[set[str], dict[str, object]]:
 def backend_inventory(root: Path, tracked: set[str]) -> dict[str, bytes]:
     """Read backend/src exactly as git tracks it, plus the native binaries.
 
-    __pycache__ directories are excluded. Any other untracked file, or a
+    __pycache__ directories and the libraries only Linux loads (LINUX_ONLY_TRACKED) are
+    excluded. Any other untracked file, or a
     tracked file or required native binary missing from disk, is refused so
     nothing stray is packaged.
     """
-    found = set(walk(root, cache_skip))
-    expected = tracked | NATIVE_BINARIES
+    found = set(walk(root, cache_skip)) - LINUX_ONLY_TRACKED
+    expected = (tracked - LINUX_ONLY_TRACKED) | NATIVE_BINARIES
     untracked = sorted(found - expected)
     missing = sorted(
         expected - found - OPTIONAL_NATIVE_BINARIES - RUNNER_BINARIES - AMD_BINARIES

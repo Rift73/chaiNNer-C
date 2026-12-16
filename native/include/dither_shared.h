@@ -23,7 +23,7 @@ typedef struct palette_tree {
  * 8 at least palette_count (the lanes past it are zero); NULL elsewhere. */
 typedef struct dither_job {
     const float *src;
-    float *out, *error_memory;
+    float *out;
     size_t height, width, channels, colors, palette_count, map_size;
     int mode, algorithm;
     float factor, inverse, thresholds[256];

@@ -15,6 +15,7 @@ their work.
 - **TensorRT nodes** for `.engine` files on NVIDIA GPUs, with automatic seamless tiling.
 - **[VOSR 2.0](native/VOSR2.md)** generative upscaling for images and video.
 - **[Kandinsky ImageSR 2.0](native/KANDINSKY.md)** generative upscaling for images.
+- **[FlashRelay](https://github.com/Rift73/FlashRelay)** (MIT) x2 super-resolution in Upscale Image: PyTorch, or a TensorRT engine through the "Use TensorRT Engine" checkbox (NVIDIA GPUs only).
 - **[VapourSynth](native/VAPOURSYNTH.md)** nodes.
 - **AMD GPUs**: PyTorch on ROCm, ONNX models through MIGraphX.
 - **A current stack**: Python 3.14, NumPy 2, OpenCV 5.
@@ -45,4 +46,5 @@ start.
 GPL-3.0 ([`LICENSE`](LICENSE)), as chaiNNer. Third-party code keeps its licenses:
 [adapted algorithms](backend/src/nodes/impl/chainner_native.LICENSE.txt), [vendored libraries](native/third_party),
 [VOSR 2.0](backend/src/vendor/vosr2/NOTICE.md),
-[Kandinsky ImageSR 2.0](backend/src/vendor/kandinsky_sr/NOTICE.md).
+[Kandinsky ImageSR 2.0](backend/src/vendor/kandinsky_sr/NOTICE.md),
+[FlashRelay](backend/src/vendor/flashrelay_tensorrt/LICENSE).

@@ -8,6 +8,7 @@ from typing import Any
 
 from .deinterlace import detelecine
 from .denoise import bm3d, degrain_median
+from .durations import record_durations, set_durations
 from .glsl import glsl_shader, placebo_shader_class
 from .grain import poisson_grain
 from .images import NotFiniteError, image_clip, save_frame
@@ -24,8 +25,10 @@ __all__ = [
     "image_clip",
     "poisson_grain",
     "range_fix",
+    "record_durations",
     "save_frame",
     "scale_by",
+    "set_durations",
     "upscale",
 ]
 

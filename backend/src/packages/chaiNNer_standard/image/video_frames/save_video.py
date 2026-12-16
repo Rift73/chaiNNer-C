@@ -5,11 +5,13 @@ import os as os
 import re
 import sys
 import threading
+import weakref
 from dataclasses import dataclass, replace
 from enum import Enum
+from fractions import Fraction
 from pathlib import Path
 from subprocess import Popen
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 import ffmpeg as ffmpeg
 import numpy as np
@@ -36,6 +38,7 @@ from nodes.impl.colour_info import (
     swscale_matrix,
 )
 from nodes.impl.ffmpeg import FFMpegEnv
+from nodes.impl.frame_times import FrameTimes
 from nodes.impl.image_utils import to_uint8, to_uint16
 from nodes.impl.item_window import Prepared, register_phases
 from nodes.impl.native_buffers import gbr_planes_u16
@@ -274,7 +277,8 @@ def rgb_payload(img: np.ndarray, white: float) -> np.ndarray:
 
 def atomic_target(path: str) -> Any:
     """A temporary file in path's folder, renamed onto path by commit()
-    (native/include/atomic_file.hpp): Save Video's FFmpeg output and audio mux. FFmpeg on
+    (native/include/atomic_file.hpp): the output of Save Video's audio mux and copy pass,
+    and the check of path before the encode. FFmpeg on
     Windows reads its arguments as UTF-8, which a lone UTF-16 unit in a name does not have."""
     if sys.platform == "win32":
         try:
@@ -286,6 +290,13 @@ def atomic_target(path: str) -> Any:
                 " holds a character that is not valid text. Choose another name."
             ) from None
     return graph().AtomicTarget(path)
+
+
+def claim_video_file(path: str) -> str:
+    """The name Save Video's FFmpeg writes the video under: path when no file is there,
+    else the first free one of <name>-2<ext>, <name>-3<ext> and so on, created empty here
+    so that no other writer takes it."""
+    return graph().video_claim_file(globals(), path)
 
 
 def colour_tags(colour: ColourInfo) -> dict[str, str]:
@@ -309,6 +320,82 @@ def planar_format(colour: ColourInfo) -> str:
     return f"yuv{layout}p{depth}"
 
 
+# What to do when the frames do not fit the FPS's times (TimedPipe, Writer.close).
+FIT_THE_FPS = (
+    "Connect the FPS of the node that gives the frames (Clip Frames), or type a number"
+    " for a constant rate."
+)
+
+
+class TimedPipe:
+    """Frames with their own times as NUT: rawvideo packets, each at its frame's start in
+    the times' time base, which FFmpeg reads from Save Video's pipe in place of rawvideo at
+    a constant rate. A frame goes out as soon as it is given. Frames past the end of the
+    times follow at the average rate's step, with one warning."""
+
+    def __init__(
+        self,
+        times: FrameTimes,
+        rate: float,
+        pixel_format: str,
+        width: int,
+        height: int,
+        warn: Callable[[str], None],
+    ):
+        import av
+
+        self.times = times
+        self.rate = rate
+        self.warn = warn
+        self.frames = 0
+        self.start = 0
+        self.chunks: list[bytes] = []
+        # A buffer that holds a whole frame (at most 6 bytes a pixel: 16-bit RGB or 4:4:4),
+        # and a flush after each packet: one chunk a frame, written when the frame is.
+        self.container = av.open(
+            self,
+            "w",
+            format="nut",
+            buffer_size=width * height * 6 + 65536,
+            container_options={"flush_packets": "1"},
+        )
+        self.stream = self.container.add_stream("rawvideo")
+        self.stream.codec_context.width = width
+        self.stream.codec_context.height = height
+        self.stream.codec_context.pix_fmt = pixel_format
+        self.stream.time_base = times.time_base
+        self.packet = av.Packet
+
+    def write(self, data: bytes) -> int:
+        self.chunks.append(data)
+        return len(data)
+
+    def packets(self, payload: bytes) -> list[bytes]:
+        """The NUT bytes of the next frame, whose bytes are `payload` (a bytes-like object:
+        the frame's own memory where it can be, video_io.cpp frame_payload): its packet, after
+        the header at the first frame."""
+        starts = self.times.starts
+        index = self.frames
+        if index < len(starts):
+            self.start = int(starts[index])
+        else:
+            if index == len(starts):
+                self.warn(
+                    f"Save Video got more frames than the FPS has times for ({len(starts)}):"
+                    " a node before it changed the number of frames, so the rest follow at"
+                    f" {self.rate:g} FPS. {FIT_THE_FPS}"
+                )
+            self.start += max(1, round(1 / (self.rate * self.times.time_base)))
+        self.frames += 1
+        packet = self.packet(payload)
+        packet.stream = self.stream
+        packet.time_base = self.times.time_base
+        packet.pts = packet.dts = self.start
+        self.container.mux_one(packet)
+        chunks, self.chunks = self.chunks, []
+        return chunks
+
+
 @dataclass
 class Writer:
     container: VideoFormat
@@ -320,32 +407,105 @@ class Writer:
     output_params: dict[str, str | float]
     global_params: list[str]
     ffmpeg_env: FFMpegEnv
-    # The temporary file in save_path's folder that FFmpeg writes (output_params' filename),
-    # renamed onto save_path at a successful close and deleted on Stop or a failure.
+    # save_path's atomic target, whose check() runs before the encode. FFmpeg writes save_path
+    # itself when it is free, else a free name beside it, `<name>-2<ext>` and so on
+    # (video_io.cpp writer_open); a run that ends early keeps that file, finished.
     target: Any
     out: Popen | None = None
     # Save Video's colour settings; None writes RGB as without them (Auto, 8-bit).
     settings: WriteSettings | None = None
     # In Planes mode, how the planes are coded (from the first frame).
     coding: ColourInfo | None = None
-    # The audio mux writes the final file with -movflags faststart, which the encode pass
-    # then leaves out (an MP4 or MOV with audio; video_io.cpp save_video).
+    # The encode pass writes a fragmented MP4 or MOV, which the pass that finishes it (the
+    # audio mux, else a stream copy) writes with -movflags faststart (video_io.cpp save_video).
     faststart: bool = False
+    # Frames with their own times (frame_times) go through this pipe, made at the start.
+    timed_pipe: TimedPipe | None = None
+    # Save Video's node context, held weakly, which shows the writer's warnings.
+    context: Callable[[], NodeContext | None] | None = None
+
+    @property
+    def frame_times(self) -> FrameTimes | None:
+        """The frames' own times, which the FPS carries when it is a variable-rate
+        video's (a FrameRate); None for a constant rate and for AVI, which keeps none."""
+        if self.container is VideoFormat.AVI:
+            return None
+        return getattr(self.fps, "times", None)
+
+    def warn(self, message: str) -> None:
+        context = self.context() if self.context is not None else None
+        if context is None:
+            logger.warning(message)
+        else:
+            context.warn(message)
 
     def start(self, width: int, height: int):
         if self.encoder is VideoEncoder.AV1:
             # SVT-AV1 prints its settings to stderr whatever FFmpeg's log level is, and
             # a finished encode logs what FFmpeg printed. FFmpeg inherits this.
             os.environ.setdefault("SVT_LOG", "1")
+        times = self.frame_times
+        if times is not None:
+            # Each frame at its own time, in its own time base: no constant output rate.
+            params = self.output_params
+            params.pop("r", None)
+            params["fps_mode"] = "passthrough"
+            params["enc_time_base"] = "demux"
+            if self.container in (VideoFormat.MP4, VideoFormat.MOV):
+                params["video_track_timescale"] = times.time_base.denominator
+            if times.complete and times.end is not None and len(times.starts):
+                _append_bsf(
+                    params, _last_duration(times, int(times.starts[-1]), times.end)
+                )
         # Create the writer and run process
         graph().video_writer_start(globals(), self, width, height)
+        if times is not None and self.out is not None:
+            self.timed_pipe = TimedPipe(
+                times, float(self.fps), self.pipe_format, width, height, self.warn
+            )
 
     def write_frame(self, frame: object, prepared: Prepared | None = None):
         """Writes a frame: an image, or Save Video's iterated inputs (Image Sequence,
         Y, U, V), of which its Input Mode takes the image or the planes."""
         graph().video_writer_frame(globals(), self, frame, prepared)
 
+    def early_end(self) -> tuple[str, float] | None:
+        """For the finishing pass of a run that ended early (video_io.cpp finish_ended):
+        the bitstream filter that gives the last frame written its duration up to the next
+        frame's start (the times' end after the last frame), and that end in seconds, where
+        the audio is cut. None for a constant rate, for GIF and when the end is unknown."""
+        pipe = self.timed_pipe
+        if pipe is None or pipe.frames == 0 or self.container is VideoFormat.GIF:
+            return None
+        times = pipe.times
+        if pipe.frames < len(times.starts):
+            end = int(times.starts[pipe.frames])
+        elif (
+            pipe.frames == len(times.starts)
+            and times.complete
+            and times.end is not None
+        ):
+            end = times.end
+        else:
+            return None
+        bsf = _last_duration(times, pipe.start, end, from_start=True)
+        return bsf, float(end * times.time_base)
+
     def close(self):
+        """Finishes a completed run (the collector's on_complete). A stopped or failed
+        run never comes here: the chain's cleanup keeps its video (writer_end), so the
+        count is not judged then."""
+        pipe = self.timed_pipe
+        if (
+            pipe is not None
+            and pipe.times.complete
+            and pipe.frames < len(pipe.times.starts)
+        ):
+            self.warn(
+                f"Save Video got {pipe.frames} frames where the FPS has the times of"
+                f" {len(pipe.times.starts)}: a node before it changed the number of"
+                f" frames. {FIT_THE_FPS}"
+            )
         graph().video_writer_close(globals(), self)
 
     def _planes(
@@ -851,6 +1011,33 @@ def _append_filter(params: dict[str, Any], chain: str) -> None:
     params["vf"] = ",".join([*filters, chain])
 
 
+def _last_duration(
+    times: FrameTimes, last: int, end: int, from_start: bool = False
+) -> str:
+    """A bitstream filter that gives the frame that starts at `last` (the last one) its own
+    duration, to `end`, where FFmpeg would repeat the step before it: a still at the end
+    keeps its length. The packet whose time is past half a tick before `last` is that
+    frame; -bsf:v splits at every comma, so the condition is (1 + sgn(time - that)) / 2.
+    PTS and DTS are named: setts' default for both, TS, moved the frames after a still by
+    its length where the encoder codes B-frames. `from_start`: times from the first
+    packet's (a finished file's stream copy, whose first frame an edit list may delay)."""
+    after = float((last - Fraction(1, 2)) * times.time_base)
+    duration = float((end - last) * times.time_base)
+    time = "(PTS-STARTPTS)*TB" if from_start else "PTS*TB"
+    return (
+        f"setts=pts=PTS:dts=DTS:duration=DURATION+(1+sgn({time}-"
+        f"{after!r}))/2*(round({duration!r}/TB)-DURATION)"
+    )
+
+
+def _append_bsf(params: dict[str, Any], bsf: str) -> None:
+    """`bsf` after the bitstream filters already set: a second -bsf:v would replace them.
+    A user's -bsf without a stream (the encode pass has only the video) joins them, so
+    one option holds the chain."""
+    chain = [str(params.pop(key)) for key in ("bsf", "bsf:v") if key in params]
+    params["bsf:v"] = ",".join(filter(None, (*chain, bsf)))
+
+
 def _append_frame_tags(params: dict[str, Any]) -> None:
     """The matrix, primaries and transfer tags also on the frames (setparams), last in
     the chain. FFmpeg 7 and later take the tags from the frames: they drop
@@ -878,7 +1065,12 @@ def _nvenc_siting(params: dict[str, Any]) -> None:
     (H.264, H.265) or nothing (AV1). The encoder's metadata bitstream filter writes it. A
     user's -bsf wins; AV1 has no way to say centre."""
     location = str(params.get("chroma_sample_location"))
-    if any(key.startswith("bsf") for key in params):
+    # Save Video's own last-frame duration (_last_duration, first in the chain) is no
+    # user's filter.
+    if any(
+        key.startswith("bsf") and not str(value).startswith("setts=pts=PTS:dts=DTS:")
+        for key, value in params.items()
+    ):
         return
     if params.get("vcodec") in ("h264_nvenc", "hevc_nvenc") and location != "left":
         kind = {"center": 1, "topleft": 2, "top": 3, "bottomleft": 4, "bottom": 5}.get(
@@ -886,11 +1078,11 @@ def _nvenc_siting(params: dict[str, Any]) -> None:
         )
         if kind is not None:
             codec = str(params["vcodec"]).split("_")[0]
-            params["bsf:v"] = f"{codec}_metadata=chroma_sample_loc_type={kind}"
+            _append_bsf(params, f"{codec}_metadata=chroma_sample_loc_type={kind}")
     elif params.get("vcodec") == "av1_nvenc":
         position = {"left": "vertical", "topleft": "colocated"}.get(location)
         if position is not None:
-            params["bsf:v"] = f"av1_metadata=chroma_sample_position={position}"
+            _append_bsf(params, f"av1_metadata=chroma_sample_position={position}")
 
 
 @dataclass
@@ -1022,6 +1214,7 @@ def frame_collector(
     description=[
         "Combines an iterable sequence into a video, which it saves to a file.",
         "Uses FFMPEG to write video files.",
+        "When a run ends early (an error or Stop), the frames rendered so far are kept as a video; it never replaces an earlier file, which it is saved beside instead.",
         "This iterator is much slower than just using FFMPEG directly, so if you are doing a simple conversion, just use FFMPEG outside chaiNNer instead.",
     ],
     icon="MdVideoCameraBack",
@@ -1243,7 +1436,15 @@ def frame_collector(
                 SliderInput("Quality", min=0, max=100, default=75).with_id(18),
             ),
         ),
-        NumberInput("FPS", default=30, min=1, step=1, precision=4).with_id(14),
+        NumberInput(
+            "FPS", default=30, min=1, step=1, precision=4, keeps_frame_times=True
+        )
+        .with_id(14)
+        .with_docs(
+            "Load Video's FPS of a video with a variable frame rate also carries when each"
+            " frame is shown: the video keeps those times (AVI, which cannot, is written at"
+            " the average rate). A typed number is a constant rate."
+        ),
         if_group(~Condition.enum(4, VideoFormat.GIF))(
             AudioStreamInput().make_optional().with_id(15).suggest(),
             if_group(Condition.type(15, "AudioStream"))(
@@ -1397,7 +1598,28 @@ def save_video_node(
             audio_settings,
             settings,
         )
-    return graph().video_save(
+    if (
+        simplicity is Simplicity.ADVANCED
+        and container is VideoFormat.AVI
+        and getattr(fps, "times", None) is not None
+    ):
+        node_context.warn(
+            "AVI cannot keep the times of a video with a variable frame rate, so Save Video"
+            f" writes its frames at the average rate of {fps:g} FPS; choose MKV or MP4 to"
+            " keep them."
+        )
+    if (
+        audio is not None
+        and getattr(audio, "variable_rate", False)
+        and getattr(fps, "times", None) is None
+        and not (simplicity is Simplicity.ADVANCED and container is VideoFormat.GIF)
+    ):
+        node_context.warn(
+            "The video's frame rate varies, so at a fixed FPS its audio drifts out of"
+            " sync; connect Load Video's FPS to FPS, or set Load Video's Variable Frame"
+            " Rate to Make constant."
+        )
+    collector = graph().video_save(
         globals(),
         node_context,
         _,
@@ -1416,6 +1638,8 @@ def save_video_node(
         audio_settings,
         settings,
     )
+    collector.writer.context = weakref.ref(node_context)
+    return collector
 
 
 def prepare_video_frame(

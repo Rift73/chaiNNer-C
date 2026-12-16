@@ -1039,7 +1039,15 @@ std::vector<DocumentOpenWarning> GraphStore::revalidate_editor_catalog(const Sch
     AuthoringTransaction transaction;
     auto warnings = prepare_editor_catalog_revalidation(*this, catalog, transaction);
     const bool was_dirty = is_dirty();
+    // Without a warning the revalidation only writes the stored form of the same values (the defaults of inputs
+    // a chain omits, numbers given as text): every input keeps its value, so the types a run reported stay. A
+    // source's run before the full node list was read with the same values and is not run again.
+    auto reported = warnings.empty() ? std::optional(runtime_nodes_) : std::nullopt;
     if (transaction.empty() || !apply(GraphCommand::make_authoring(std::move(transaction)))) return {};
+    if (reported && runtime_nodes_ != *reported) {
+        runtime_nodes_ = std::move(*reported);
+        ++runtime_output_revision_;
+    }
     if (!warnings.empty()) {
         saved_state_token_ = 0u;
         saved_snapshot_.reset();
@@ -1179,7 +1187,10 @@ uint64_t GraphStore::bind_runtime_output_types(std::string_view node_id, bool te
 
 bool GraphStore::update_runtime_output_types(std::string_view node_id, uint64_t generation, RuntimeOutputTypes types) {
     const auto found = runtime_nodes_.find(node_id);
-    if (found == runtime_nodes_.end() || found->second.generation != generation || found->second.types == types) return false;
+    if (found == runtime_nodes_.end() || found->second.generation != generation) return false;
+    // A generator's broadcasts of its items carry no sequence types: the length its start reported stays.
+    if (types.sequences.empty()) types.sequences = found->second.types.sequences;
+    if (found->second.types == types) return false;
     found->second.types = std::move(types);
     ++runtime_output_revision_;
     return true;

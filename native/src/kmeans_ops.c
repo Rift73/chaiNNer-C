@@ -67,6 +67,8 @@ typedef struct {
     double *distances;
     int *labels;
     size_t channels, colors, padded_colors, candidate;
+    size_t candidates[3];
+    float *outputs[3], *groups[3];
     int only_distance;
 } kmeans_job;
 
@@ -78,6 +80,58 @@ static void seed_distances(void *opaque, size_t begin, size_t end) {
         /* std::min(d, previous) keeps d for an unordered comparison. */
         j->next[i] = j->previous && j->previous[i] < d ? j->previous[i] : d;
     }
+}
+
+/* Three candidate centers against the same previous distances in one pass. */
+static void seed_distances3(void *opaque, size_t begin, size_t end) {
+    kmeans_job *j = opaque;
+    const float *center0 = j->data + j->candidates[0] * j->channels;
+    const float *center1 = j->data + j->candidates[1] * j->channels;
+    const float *center2 = j->data + j->candidates[2] * j->channels;
+    if (j->channels == 3) {
+        /* distance() for three channels, unrolled. */
+        const float c0[3] = {center0[0], center0[1], center0[2]};
+        const float c1[3] = {center1[0], center1[1], center1[2]};
+        const float c2[3] = {center2[0], center2[1], center2[2]};
+        for (size_t i = begin; i < end; ++i) {
+            const float *point = j->data + i * 3;
+            float previous = j->previous[i];
+            float x = point[0], y = point[1], z = point[2];
+            float a0 = x - c0[0], b0 = y - c0[1], e0 = z - c0[2];
+            float a1 = x - c1[0], b1 = y - c1[1], e1 = z - c1[2];
+            float a2 = x - c2[0], b2 = y - c2[1], e2 = z - c2[2];
+            float d0 = ((0.0f + a0 * a0) + b0 * b0) + e0 * e0;
+            float d1 = ((0.0f + a1 * a1) + b1 * b1) + e1 * e1;
+            float d2 = ((0.0f + a2 * a2) + b2 * b2) + e2 * e2;
+            j->outputs[0][i] = previous < d0 ? previous : d0;
+            j->outputs[1][i] = previous < d1 ? previous : d1;
+            j->outputs[2][i] = previous < d2 ? previous : d2;
+        }
+        return;
+    }
+    for (size_t i = begin; i < end; ++i) {
+        const float *point = j->data + i * j->channels;
+        float previous = j->previous[i];
+        float d0 = distance(point, center0, j->channels);
+        float d1 = distance(point, center1, j->channels);
+        float d2 = distance(point, center2, j->channels);
+        j->outputs[0][i] = previous < d0 ? previous : d0;
+        j->outputs[1][i] = previous < d1 ? previous : d1;
+        j->outputs[2][i] = previous < d2 ? previous : d2;
+    }
+}
+
+/* seed_distances3 over groups of eight pixels [begin, end), then the float sum of the
+   eight distances of each candidate in each group, as the serial sum below adds them
+   (left to right). */
+static void group_sums(void *opaque, size_t begin, size_t end) {
+    kmeans_job *j = opaque;
+    seed_distances3(opaque, begin * 8, end * 8);
+    for (size_t g = begin; g < end; ++g)
+        for (size_t t = 0; t < 3; ++t) {
+            const float *c = j->outputs[t] + g * 8;
+            j->groups[t][g] = ((((((c[0] + c[1]) + c[2]) + c[3]) + c[4]) + c[5]) + c[6]) + c[7];
+        }
 }
 
 static void assign_distances(void *opaque, size_t begin, size_t end) {
@@ -120,7 +174,9 @@ static void assign_distances(void *opaque, size_t begin, size_t end) {
 
 static cn_status initialize_centers(kmeans_job *job, size_t pixels, uint64_t *rng,
                                     float *centers, float *scratch, size_t *seeds) {
-    float *dist = scratch, *trial = scratch + pixels, *candidate = scratch + pixels * 2;
+    float *buffers[4] = {scratch, scratch + pixels, scratch + pixels * 2, scratch + pixels * 3};
+    float *dist = buffers[0];
+    for (int t = 0; t < 3; ++t) job->groups[t] = scratch + pixels * 4 + (size_t)t * (pixels / 8);
     seeds[0] = random_u32(rng) % pixels;
     job->candidate = seeds[0]; job->previous = NULL; job->next = dist;
     cn_status status = cn_parallel_for(pixels, 4096, seed_distances, job);
@@ -129,34 +185,63 @@ static cn_status initialize_centers(kmeans_job *job, size_t pixels, uint64_t *rn
     for (size_t i = 0; i < pixels; ++i) total += dist[i];
     for (size_t k = 1; k < job->colors; ++k) {
         double best_sum = DBL_MAX;
-        size_t best_center = SIZE_MAX;
-        for (int t = 0; t < 3; ++t) {
-            double p = random_f64(rng) * total;
-            size_t chosen = 0;
-            for (; chosen < pixels - 1; ++chosen) {
-                p -= dist[chosen];
-                if (p <= 0) break;
+        size_t best_center = SIZE_MAX, best_trial = 0;
+        /* The three draws and their searches depend only on dist: run the three
+           sequential subtraction chains side by side, each exactly as alone. */
+        double p[3];
+        for (int t = 0; t < 3; ++t) p[t] = random_f64(rng) * total;
+        size_t chosen[3] = {pixels - 1, pixels - 1, pixels - 1};
+        int unfinished = 3, found[3] = {0, 0, 0};
+        /* The distances are never negative, so a chain at or below zero after a block
+           crossed zero inside it: the block is then redone one subtraction at a time. */
+        for (size_t i = 0, limit = pixels - 1; unfinished && i < limit;) {
+            size_t block_end = limit - i > 16 ? i + 16 : limit;
+            double q[3] = {p[0], p[1], p[2]};
+            for (size_t m = i; m < block_end; ++m) {
+                double d = dist[m];
+                q[0] -= d; q[1] -= d; q[2] -= d;
             }
-            job->candidate = chosen; job->previous = dist; job->next = candidate;
-            status = cn_parallel_for(pixels, 4096, seed_distances, job);
-            if (status != CN_OK) return status;
-            /* CV_ENABLE_UNROLLED: eight float distances add in float, left to
-               right (/fp:precise), before each widening into the double sum. */
-            double sum = 0;
-            size_t i = 0;
-            for (; pixels - i >= 8; i += 8)
-                sum += (double)(((((((candidate[i] + candidate[i + 1]) + candidate[i + 2]) +
-                    candidate[i + 3]) + candidate[i + 4]) + candidate[i + 5]) +
-                    candidate[i + 6]) + candidate[i + 7]);
-            for (; i < pixels; ++i) sum += candidate[i];
+            for (int t = 0; t < 3; ++t) {
+                if (found[t]) continue;
+                if (q[t] <= 0) {
+                    double r = p[t];
+                    for (size_t m = i;; ++m) {
+                        r -= dist[m];
+                        if (r <= 0) { chosen[t] = m; break; }
+                    }
+                    found[t] = 1; --unfinished;
+                } else p[t] = q[t];
+            }
+            i = block_end;
+        }
+        for (int t = 0; t < 3; ++t) {
+            job->candidates[t] = chosen[t]; job->outputs[t] = buffers[1 + t];
+        }
+        job->previous = dist;
+        status = cn_parallel_for(pixels / 8, 512, group_sums, job);
+        if (status != CN_OK) return status;
+        seed_distances3(job, pixels / 8 * 8, pixels);
+        /* CV_ENABLE_UNROLLED: eight float distances add in float, left to
+           right (/fp:precise), before each widening into the double sum. The three
+           sums run side by side, each in its own order. */
+        double sums[3] = {0, 0, 0};
+        for (size_t g = 0; g < pixels / 8; ++g) {
+            sums[0] += (double)job->groups[0][g];
+            sums[1] += (double)job->groups[1][g];
+            sums[2] += (double)job->groups[2][g];
+        }
+        for (size_t i = pixels / 8 * 8; i < pixels; ++i)
+            for (int t = 0; t < 3; ++t) sums[t] += buffers[1 + t][i];
+        for (int t = 0; t < 3; ++t) {
+            double sum = sums[t];
             if (sum < best_sum) {
-                best_sum = sum; best_center = chosen;
-                float *swap = trial; trial = candidate; candidate = swap;
+                best_sum = sum; best_center = chosen[t]; best_trial = (size_t)t;
             }
         }
         if (best_center == SIZE_MAX) return CN_KMEANS_NO_CONVERGENCE;
         seeds[k] = best_center; total = best_sum;
-        float *swap = dist; dist = trial; trial = swap;
+        float *swap = buffers[0]; buffers[0] = buffers[1 + best_trial]; buffers[1 + best_trial] = swap;
+        dist = buffers[0];
     }
     for (size_t k = 0; k < job->colors; ++k)
         memcpy(centers + k * job->channels, job->data + seeds[k] * job->channels,
@@ -172,12 +257,12 @@ CN_EXPORT cn_status cn_palette_kmeans(const float *data, float *out,
         channels > SIZE_MAX / sizeof(float) ||
         pixels > SIZE_MAX / sizeof(float) / channels ||
         colors > SIZE_MAX / sizeof(float) / channels / 2 ||
-        pixels > SIZE_MAX / sizeof(float) / 3 ||
+        pixels > SIZE_MAX / sizeof(float) / 5 ||
         pixels > SIZE_MAX / sizeof(double) || pixels > SIZE_MAX / sizeof(int) ||
         colors > SIZE_MAX / sizeof(size_t)) return CN_SIZE_OVERFLOW;
     size_t center_values = colors * channels;
     float *storage = malloc(center_values * 2 * sizeof(float));
-    float *scratch = malloc(pixels * 3 * sizeof(float));
+    float *scratch = malloc(pixels * 5 * sizeof(float));
     float *temp = malloc(channels * sizeof(float));
     double *distances = malloc(pixels * sizeof(double));
     int *labels = malloc(pixels * sizeof(int));

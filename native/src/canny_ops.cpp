@@ -48,6 +48,7 @@
 #include "run_kernels.h"
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <new>
 #include <stdexcept>
 #include <vector>
@@ -58,6 +59,34 @@ struct Derivatives {
     size_t height,width,channels;
     int *dx,*dy,*magnitude;
 };
+struct Suppression {
+    const int *dx,*dy,*magnitude;
+    uint8_t *map;
+    size_t height,width,pitch;
+    int low,high;
+};
+// Non-maximum suppression of rows begin..end: candidates become 0 (weak) or 2 (strong),
+// everything else keeps its 1. Each pixel writes only its own map entry.
+void suppress(void *context,size_t begin,size_t end) noexcept {
+    auto &j=*static_cast<Suppression *>(context);
+    const size_t pitch=j.pitch;
+    for(size_t y=begin;y<end;++y)for(size_t x=0;x<j.width;++x) {
+        size_t index=y*j.width+x,position=(y+1)*pitch+x+1;
+        int m=j.magnitude[position];
+        if(m<=j.low)continue;
+        int gx=j.dx[index],gy=j.dy[index];
+        int ax=std::abs(gx),ay=std::abs(gy)<<15,tangent=ax*13573;
+        bool maximum;
+        if(ay<tangent)maximum=m>j.magnitude[position-1]&&m>=j.magnitude[position+1];
+        else if(ay>tangent+(ax<<16))maximum=m>j.magnitude[position-pitch]&&m>=j.magnitude[position+pitch];
+        else {
+            ptrdiff_t sign=(gx^gy)<0?-1:1;
+            auto p=static_cast<ptrdiff_t>(position),step=static_cast<ptrdiff_t>(pitch);
+            maximum=m>j.magnitude[static_cast<size_t>(p-step-sign)]&&m>j.magnitude[static_cast<size_t>(p+step+sign)];
+        }
+        if(maximum)j.map[position]=m>j.high?2:0;
+    }
+}
 void derivatives(void *context,size_t begin,size_t end) noexcept {
     auto &j=*static_cast<Derivatives *>(context);
     size_t pitch=j.width+2;
@@ -107,31 +136,22 @@ extern "C" CN_EXPORT cn_status cn_canny_u8_policy(const uint8_t *source,uint8_t 
             }
         }
         size_t pitch=width+2,area=(height+2)*pitch;
-        std::vector<int> dx(pixels),dy(pixels),magnitude(area,0);
+        // dx and dy are fully written by the derivative pass, and so is the magnitude's
+        // interior: only its one-pixel border needs zeros.
+        std::unique_ptr<int[]> dx(new int[pixels]),dy(new int[pixels]),magnitude(new int[area]);
+        std::fill_n(magnitude.get(),pitch,0);
+        std::fill_n(magnitude.get()+(height+1)*pitch,pitch,0);
+        for(size_t y=1;y<=height;++y){magnitude[y*pitch]=0;magnitude[y*pitch+width+1]=0;}
         std::vector<uint8_t> map(area,1);
         std::vector<size_t> stack;
-        Derivatives job{source,height,width,channels,dx.data(),dy.data(),magnitude.data()};
+        Derivatives job{source,height,width,channels,dx.get(),dy.get(),magnitude.get()};
         status=cn_parallel_for(height,8,derivatives,&job);
         if(status!=CN_OK)return status;
-        for(size_t y=0;y<height;++y)for(size_t x=0;x<width;++x) {
-            size_t index=y*width+x,position=(y+1)*pitch+x+1;
-            int m=magnitude[position];
-            if(m<=low)continue;
-            int gx=dx[index],gy=dy[index];
-            int ax=std::abs(gx),ay=std::abs(gy)<<15,tangent=ax*13573;
-            bool maximum;
-            if(ay<tangent)maximum=m>magnitude[position-1]&&m>=magnitude[position+1];
-            else if(ay>tangent+(ax<<16))maximum=m>magnitude[position-pitch]&&m>=magnitude[position+pitch];
-            else {
-                ptrdiff_t sign=(gx^gy)<0?-1:1;
-                auto p=static_cast<ptrdiff_t>(position),step=static_cast<ptrdiff_t>(pitch);
-                maximum=m>magnitude[static_cast<size_t>(p-step-sign)]&&m>magnitude[static_cast<size_t>(p+step+sign)];
-            }
-            if(maximum) {
-                map[position]=m>high?2:0;
-                if(m>high)stack.push_back(position);
-            }
-        }
+        Suppression suppression{dx.get(),dy.get(),magnitude.get(),map.data(),height,width,pitch,low,high};
+        status=cn_parallel_for(height,64,suppress,&suppression);
+        if(status!=CN_OK)return status;
+        // The strong candidates seed the hysteresis walk; its result does not depend on their order.
+        for(size_t position=pitch;position<area-pitch;++position)if(map[position]==2)stack.push_back(position);
         while(!stack.empty()) {
             size_t p=stack.back();stack.pop_back();
             const size_t neighbors[]={p-pitch-1,p-pitch,p-pitch+1,p-1,p+1,p+pitch-1,p+pitch,p+pitch+1};

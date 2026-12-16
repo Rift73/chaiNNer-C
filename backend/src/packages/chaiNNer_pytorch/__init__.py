@@ -191,14 +191,14 @@ package = add_package(
             display_name="Spandrel",
             pypi_name="spandrel",
             # The fork's build of 0.4.2: adds DRFT, DUAL, SST, WSR, GaterV3, SMoSR, FIGSR,
-            # GFISRv2 and RDUAL, FP16-safe and faster inference and exports, and HIP
-            # kernels under ROCm.
-            version="0.4.2+c25",
-            size_estimate=600 * KB,
+            # GFISRv2, RDUAL, SMoVSR and FlashRelay, FP16-safe and faster inference and
+            # exports, and HIP kernels under ROCm.
+            version="0.4.2+c26",
+            size_estimate=836 * KB,
             url=(
-                "https://github.com/Rift73/spandrel/releases/download/v0.4.2-c25/"
-                "spandrel-0.4.2%2Bc25-py3-none-any.whl"
-                "#sha256=27ea28912708b60e839f9d4a01baebe3517daf2620dda7bee44b3837a0c64d62"
+                "https://github.com/Rift73/spandrel/releases/download/v0.4.2-c26/"
+                "spandrel-0.4.2%2Bc26-py3-none-any.whl"
+                "#sha256=6eba5409e576823e073b01241abfbf072e0de082274ea855f4269216577c076e"
             ),
         ),
         Dependency(

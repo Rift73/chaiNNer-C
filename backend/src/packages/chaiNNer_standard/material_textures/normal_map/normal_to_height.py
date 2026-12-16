@@ -82,9 +82,13 @@ def normal_to_height_node(
 
     # A normal leans away from the rising side. Rows grow downwards, and G points down in
     # DirectX and up in OpenGL.
-    z = np.maximum(z, MIN_Z)
-    slope_x = -x / z
-    slope_y = y / z if normal_format is NormalMapType.OPENGL else -y / z
+    # In place: x, y and z are this function's own arrays, and every fresh full-size
+    # array costs more than the arithmetic on it.
+    np.maximum(z, MIN_Z, out=z)
+    slope_x = np.negative(x, out=x)
+    np.divide(slope_x, z, out=slope_x)
+    slope_y = y if normal_format is NormalMapType.OPENGL else np.negative(y, out=y)
+    np.divide(slope_y, z, out=slope_y)
 
     # The tilt is the normals' alone: with the padding in its mean, the bias of a flat 8-bit
     # map would stay on the normals as a ramp.
@@ -92,9 +96,18 @@ def normal_to_height_node(
     slope_y[no_normal] = 0
     normals = ~no_normal
     if np.any(normals):
+        # With no padding the mask selects every value, in the order of the flat view.
+        every = bool(normals.all())
         for slope in (slope_x, slope_y):
-            mean = float(np.mean(slope[normals], dtype=np.float64))
-            np.subtract(slope, mean, out=slope, where=normals)
+            mean = float(
+                np.mean(
+                    slope.reshape(-1) if every else slope[normals], dtype=np.float64
+                )
+            )
+            if every:
+                np.subtract(slope, mean, out=slope)
+            else:
+                np.subtract(slope, mean, out=slope, where=normals)
 
     height = integrate_slopes(slope_x, slope_y, tileable)
 
@@ -102,4 +115,6 @@ def normal_to_height_node(
     height_range = np.max(height) - low
     if height_range < MIN_HEIGHT_RANGE:
         return np.full(height.shape, 0.5, dtype=np.float32), 0.0
-    return (height - low) / height_range, round(float(height_range), 4)
+    np.subtract(height, low, out=height)
+    np.divide(height, height_range, out=height)
+    return height, round(float(height_range), 4)

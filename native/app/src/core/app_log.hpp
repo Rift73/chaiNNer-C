@@ -26,6 +26,10 @@ void set_app_log_path(std::filesystem::path path);
 // debugger output (OutputDebugStringW) instead.
 void write_app_log(std::string_view message);
 
+// Appends the line that says which program writes the log: its version and `build`, the text that
+// names the build (update::build_description). The interface writes it at each start, a command-line run too.
+void write_app_log_start(std::string_view build);
+
 // The last line of a fault (an unhandled exception, std::terminate): appended without the log's lock and without
 // allocating, cut to 1 KB, line breaks folded; no rotation. Does nothing until a log file is set.
 void write_app_log_fault(std::string_view message) noexcept;

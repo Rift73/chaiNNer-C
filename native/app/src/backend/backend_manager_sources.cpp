@@ -361,7 +361,8 @@ bool BackendManager::dispatch_automatic_source_event(std::string_view event, con
                 seek_update_document_revision_ = source.document;
                 seek_updates_.clear();
             }
-            auto video = read_seek_video(data, source.seek->count, source.seek->fps);
+            auto video = read_seek_video(data, source.seek->count, source.seek->fps,
+                seek_frame_times_[bound->first]);
             if (video) video->source_file = source.seek->source_file;
             seek_updates_[bound->first] = {std::move(video), source.seek->source_file, 0, source.ticket};
             updated_video = true;

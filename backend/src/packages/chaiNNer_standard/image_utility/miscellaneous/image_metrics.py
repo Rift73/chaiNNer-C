@@ -52,8 +52,13 @@ def image_metrics_node(
     # on luma channel only
     c = get_h_w_c(orig_img)[2]
     if c > 1:
-        orig_img = cvt_color(orig_img, cv2.COLOR_BGR2YCrCb)[:, :, 0]
-        comp_img = cvt_color(comp_img, cv2.COLOR_BGR2YCrCb)[:, :, 0]
+        # One contiguous copy of each luma plane, instead of one at every use.
+        orig_img = np.ascontiguousarray(
+            cvt_color(orig_img, cv2.COLOR_BGR2YCrCb)[:, :, 0]
+        )
+        comp_img = np.ascontiguousarray(
+            cvt_color(comp_img, cv2.COLOR_BGR2YCrCb)[:, :, 0]
+        )
 
     mse = mean(binary(comp_img, orig_img, 2))
     psnr = math.inf if mse == 0 else 10 * math.log10(1 / float(mse))

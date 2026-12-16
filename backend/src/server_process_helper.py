@@ -129,7 +129,7 @@ class _WorkerProcess:
                 break
 
             stripped_line = line.rstrip()
-            logger.error(f"[Worker] {stripped_line}")
+            logger.warning(f"[Worker] {stripped_line}")
 
         cause = "stop event" if stopped else "stderr ending"
         logger.info(f"Stopped reading worker stderr due to {cause}")

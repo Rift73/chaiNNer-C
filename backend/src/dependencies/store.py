@@ -6,11 +6,13 @@ import os
 import re
 import subprocess
 import sys
+import time
 from collections import deque
 from dataclasses import dataclass
 from functools import cache
 from types import ModuleType
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator
+from urllib.parse import unquote
 
 from custom_types import UpdateProgressFn
 
@@ -32,6 +34,16 @@ COLLECTING_REGEX = re.compile(r"Collecting ([a-zA-Z0-9-_]+)")
 # "Downloading https://download.pytorch.org/whl/cu132/torch-2.14.1%2Bcu132-...whl"
 DOWNLOADING_REGEX = re.compile(r"Downloading (?:\S*/)?([^/\s]+?)-\d")
 UNINSTALLING_REGEX = re.compile(r"Uninstalling ([a-zA-Z0-9-_]+)-+")
+# pip's --progress-bar=raw line while a file downloads: the bytes so far and the
+# file's size, 0 when the index did not give one
+RAW_PROGRESS_REGEX = re.compile(r"Progress (\d+) of (\d+)")
+# The file of pip's "Downloading <file or URL> (<size>)" line, or of the line of its
+# retry that resumes a download cut short
+DOWNLOADING_FILE_REGEX = re.compile(
+    r"\s*(?:Downloading|Resuming download) (?:\S*/)?(\S+)"
+)
+# Seconds between two progress lines of one download in the log
+PROGRESS_LINE_INTERVAL = 2.0
 
 DEP_MAX_PROGRESS = 0.8
 
@@ -363,6 +375,51 @@ def pip_error_message(action: str, last_lines: Iterable[str]) -> str:
     return "\n".join([summary, *lines[first_error:]])
 
 
+def readable_pip_output(
+    lines: Iterable[str], clock: Callable[[], float]
+) -> Iterator[str]:
+    """pip's output lines (run with --progress-bar=raw), its progress lines replaced by
+    a readable one at most every PROGRESS_LINE_INTERVAL seconds of a download. Without
+    a terminal pip prints nothing else while a file downloads, and the native program
+    ends a start whose log stops growing: these lines exist only while bytes arrive,
+    so its limit still means that nothing is happening."""
+    name = "a file"
+    shown = clock()
+    for read in lines:
+        line = read.rstrip("\n")
+        progress = RAW_PROGRESS_REGEX.fullmatch(line)
+        if progress is None:
+            downloading = DOWNLOADING_FILE_REGEX.match(line)
+            if downloading is not None:
+                name = unquote(downloading.group(1))
+                shown = clock()
+            yield line
+            continue
+        now = clock()
+        if now - shown < PROGRESS_LINE_INTERVAL:
+            continue
+        shown = now
+        current, total = int(progress.group(1)), int(progress.group(2))
+        if total > 0:
+            unit_size, unit = size_unit(total)
+            yield (
+                f"Downloading {name}: {current * 100 // total}%"
+                f" ({current / unit_size:.1f} of {total / unit_size:.1f} {unit})"
+            )
+        else:
+            unit_size, unit = size_unit(current)
+            yield f"Downloading {name}: {current / unit_size:.1f} {unit}"
+
+
+def size_unit(amount: int) -> tuple[int, str]:
+    """The unit an amount of bytes reads best in, in pip's decimal units."""
+    if amount >= 1_000_000_000:
+        return 1_000_000_000, "GB"
+    if amount >= 1_000_000:
+        return 1_000_000, "MB"
+    return 1_000, "kB"
+
+
 def install_dependencies_sync(
     dependencies: list[DependencyInfo],
 ):
@@ -371,20 +428,33 @@ def install_dependencies_sync(
         return 0
 
     uninstall_dependencies_sync(replaced_distributions(dependencies_to_install))
+    command = [
+        python_path,
+        "-m",
+        "pip",
+        "install",
+        *[pin(dep_info) for dep_info in dependencies_to_install],
+        "--disable-pip-version-check",
+        "--no-warn-script-location",
+        "--progress-bar=raw",
+        *extra_index_args(dependencies_to_install),
+    ]
     try:
-        subprocess.check_call(
-            [
-                python_path,
-                "-m",
-                "pip",
-                "install",
-                *[pin(dep_info) for dep_info in dependencies_to_install],
-                "--disable-pip-version-check",
-                "--no-warn-script-location",
-                *extra_index_args(dependencies_to_install),
-            ],
+        with subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+            # A byte that is not UTF-8 (a build tool's message in the console's code
+            # page) is shown escaped instead of ending the read while pip still runs.
+            errors="backslashreplace",
             env=ENV,
-        )
+        ) as process:
+            assert process.stdout is not None
+            for line in readable_pip_output(process.stdout, time.monotonic):
+                print(line, flush=True)
+            if process.wait() != 0:
+                raise subprocess.CalledProcessError(process.returncode, command)
     finally:
         # pip changes more than these (their dependencies, a run that failed midway)
         scan_installed_packages()

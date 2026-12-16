@@ -25,9 +25,10 @@ from nodes.impl.colour_info import (
     subsampling_from_sizes,
 )
 from nodes.impl.ffmpeg import FFMpegEnv
+from nodes.impl.frame_times import FrameRate
 from nodes.impl.image_utils import to_uint16, to_uint16_gbr_planes
 from nodes.impl.vapoursynth.colour_props import CHROMA_LOCATION_NAMES
-from nodes.impl.vapoursynth.script import VideoClip, clip_var
+from nodes.impl.vapoursynth.script import BRIDGE_IMPORT, VideoClip, clip_var
 from nodes.properties.inputs import (
     ColourInfoInput,
     EnumInput,
@@ -349,10 +350,21 @@ _ONE_FRAME = (
             ),
             *colour_override_inputs(8),
         ),
-        NumberInput("FPS", default=30, min=1, step=1, precision=4)
+        NumberInput(
+            "FPS", default=30, min=1, step=1, precision=4, keeps_frame_times=True
+        )
         .with_id(1)
         .with_docs(
-            "The clip's frame rate, in frames per second. Example: 23.976", hint=True
+            "The clip's frame rate, in frames per second. Example: 23.976",
+            "Connected to Load Video's FPS of a video whose frame rate varies, each"
+            " frame keeps its own duration (its _DurationNum and _DurationDen"
+            " properties), and the clip's rate is the average. Filters that keep the"
+            " frames (resize, denoise, upscale), cut them (Trim, Splice) or decimate"
+            " them (VDecimate) keep the timing. Filters that change the rate (Assume"
+            " FPS, SelectEvery, change_fps, FlowFPS) work from the average rate and"
+            " lose it: for them, load the video with Variable Frame Rate: Make"
+            " constant.",
+            hint=True,
         ),
     ],
     iterator_inputs=IteratorInputInfo(inputs=[0, 4, 5, 6]),
@@ -389,6 +401,7 @@ def frames_to_clip_node(
     float32 = not planes_mode and precision is ClipPrecision.FLOAT_32
     path = folder / f"frames-{uuid.uuid4().hex[:12]}.{'nut' if float32 else 'mkv'}"
     rate = frame_rate(fps)
+    times = fps.times if isinstance(fps, FrameRate) else None
     writer: RawVideoWriter | None = None
     # The first iteration's (height, width, channels) per image; every iteration must
     # match them.
@@ -487,6 +500,25 @@ def frames_to_clip_node(
                 raise ValueError("Frames to Clip needs Frames.")
             write_frame(frame)
 
+    def durations() -> list[Fraction] | None:
+        """The frames' durations in seconds, from the FPS's times when they fit the
+        frames and are not all equal; else None, a constant rate."""
+        if times is None:
+            return None
+        # Python's integers: a NumPy one times a Fraction would give a float.
+        starts = [int(start) for start in times.starts]
+        if not times.complete or times.end is None or len(starts) != count:
+            context.warn(
+                f"Frames to Clip got {count} frames and the times of"
+                f" {len(starts)}{'' if times.complete else ' or more'}: a node"
+                " between changed the frames, so the clip runs at the average rate."
+            )
+            return None
+        ticks = [b - a for a, b in zip(starts, [*starts[1:], times.end])]
+        if len(set(ticks)) == 1:
+            return None
+        return [tick * times.time_base for tick in ticks]
+
     def complete() -> VideoClip:
         if writer is None:
             raise ValueError("Frames to Clip got no frames.")
@@ -497,10 +529,20 @@ def frames_to_clip_node(
         # cachemode=3 keeps BestSource's index (written only for long videos) beside
         # the video, so it goes with it; AssumeFPS sets the exact rate the container
         # rounds.
-        statement = (
-            f"{var} = core.bs.VideoSource(source={str(path)!r}, cachemode=3)"
+        source = (
+            f"core.bs.VideoSource(source={str(path)!r}, cachemode=3)"
             f".std.AssumeFPS(fpsnum={rate.numerator}, fpsden={rate.denominator})"
         )
+        table = durations()
+        if table is not None:
+            # Each frame's own duration; the clip keeps the average as its rate, which
+            # filters that refuse a variable clip need.
+            table_path = path.with_suffix(".durations")
+            table_path.write_text(
+                "".join(f"{d.numerator} {d.denominator}\n" for d in table), "utf-8"
+            )
+            source = f"chainner_vs.set_durations({source}, {str(table_path)!r})"
+        statement = f"{var} = {source}"
         if float32 and shapes[0][2] == 1:
             statement += ".std.ShufflePlanes(planes=0, colorfamily=vs.GRAY)"
         if tags is not None and tags.chroma_location in UNSTORED_CHROMA_LOCATIONS:
@@ -511,8 +553,9 @@ def frames_to_clip_node(
             var=var,
             stmt=statement,
             deps=(),
-            imports=frozenset(),
+            imports=frozenset() if table is None else frozenset({BRIDGE_IMPORT}),
             node_id=context.node_id,
+            varies=table is not None,
         )
 
     return Collector(on_iterate=on_iterate, on_complete=complete)

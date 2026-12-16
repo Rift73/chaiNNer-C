@@ -423,6 +423,7 @@ def compute_broadcast(
     *,
     node_id: NodeId | None = None,
     preview_session: PreviewRunSession | None = None,
+    sent_frame_times: set[tuple[NodeId | None, str]] | None = None,
 ):
     """The node's broadcast data and types; preview_sizes: the widths of the views that show its large images (a
     seek request's previewSizes; empty: every preview), LargeImageOutput.get_broadcast_data's sizes. kept: the
@@ -430,7 +431,9 @@ def compute_broadcast(
     previews do not change: a generator's partial outputs are broadcast at its finish, its items and its end) and
     filled with the ones made now at the positions `reusable` (those partial outputs, which the run holds anyway:
     an entry keeps no image alive that would be freed without it). When `preview_session` is given (handle-v1),
-    LargeImageOutputs register immutable outputs for lazy rendering instead of eagerly encoding inline data URLs."""
+    LargeImageOutputs register immutable outputs for lazy rendering instead of eagerly encoding inline data URLs.
+    sent_frame_times: the run's (node, key) of the video frame times it has broadcast; a frame times broadcast
+    (NumberOutput's "frameTimes" and "frameMs") sent before in the run is sent as its key alone."""
     data: dict[OutputId, BroadcastData | None] = {}
     types: dict[OutputId, navi.ExpressionJson | None] = {}
     # One node's full-size previews share one budget (numpy_outputs.full_size_previews); the module is loaded
@@ -484,6 +487,17 @@ def compute_broadcast(
                     kept[index] = (value, granted, broadcast, types[node_output.id])
             elif value is not None:
                 broadcast = node_output.get_broadcast_data(value)
+                if (
+                    sent_frame_times is not None
+                    and broadcast is not None
+                    and "frameTimes" in broadcast
+                ):
+                    key = broadcast["frameTimes"]
+                    assert isinstance(key, str)
+                    if (node_id, key) in sent_frame_times:
+                        broadcast = {"frameTimes": key}
+                    else:
+                        sent_frame_times.add((node_id, key))
                 data[node_output.id] = broadcast
                 types[node_output.id] = node_output.get_broadcast_type(value)
                 if kept is not None and index in reusable and broadcast is not None:
@@ -2086,6 +2100,8 @@ class Executor:
         self.options: ExecutionOptions = options
         self.node_cache: OutputCache[NodeOutput] = OutputCache(parent=parent_cache)
         self.__broadcasts = LatestBroadcasts()
+        # compute_broadcast's sent_frame_times.
+        self.__sent_frame_times: set[tuple[NodeId | None, str]] = set()
         self.__flights = NodeFlights()
         self.__context_cache: dict[str, _ExecutorNodeContext] = {}
         self.progress = ProgressController()
@@ -3489,6 +3505,7 @@ class Executor:
                 self.preview_sizes,
                 node_id=node.id,
                 preview_session=self.preview_session,
+                sent_frame_times=self.__sent_frame_times,
             )
             if generators is None:
                 return (*foo, {}, {})

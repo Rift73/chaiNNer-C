@@ -251,6 +251,33 @@ float cn_numpy_extreme_f32(const float *src, size_t n, int lanes, int maximum, s
     return result;
 }
 
+/* The ranks of the two order statistics a percentile interpolates, and the weight. */
+static double percentile_ranks(size_t n, double percentile, index_type *lower, index_type *upper)
+{
+    double at = (double)(n - 1) * (percentile / 100.0);
+    *lower = (index_type)floor(at); *upper = *lower + 1;
+    if (at >= (double)(n - 1)) {
+        *lower = *upper = (index_type)n - 1;
+        return at + 1.0;
+    }
+    return at - (double)*lower;
+}
+
+/* _lerp of the two neighbouring order statistics. */
+static double percentile_lerp(float lower_value, float upper_value, double fraction, int weak)
+{
+    float delta = upper_value - lower_value;
+    if (weak) {
+        /* _lerp: a + d*t, or b - d*(1 - t) where t >= 0.5. The Python floats
+         * t and 1 - t round to float32 before each float32 product. */
+        if (fraction >= 0.5) return upper_value - delta * (float)(1.0 - fraction);
+        return lower_value + delta * (float)fraction;
+    }
+    return fraction >= 0.5
+        ? (double)upper_value - (double)delta * (1.0 - fraction)
+        : (double)lower_value + (double)delta * fraction;
+}
+
 /* Internal callers own aligned scratch, validate n>0 and q in [0,100], and
  * reset the scratch before each independent NumPy percentile query.
  * weak: NumPy 2.5.3 lib/_function_base_impl.py percentile sets
@@ -259,13 +286,8 @@ float cn_numpy_extreme_f32(const float *src, size_t n, int lanes, int maximum, s
  * A NumPy float64 q keeps the float64 interpolation. */
 double cn_numpy_percentile_f32(float *ordered, size_t n, double percentile, int weak)
 {
-    double at = (double)(n - 1) * (percentile / 100.0);
-    index_type lower = (index_type)floor(at), upper = lower + 1;
-    double fraction = at - (double)lower;
-    if (at >= (double)(n - 1)) {
-        lower = upper = (index_type)n - 1;
-        fraction = at + 1.0;
-    }
+    index_type lower, upper;
+    double fraction = percentile_ranks(n, percentile, &lower, &upper);
     /* _quantile partitions at np.unique([0, -1, prev, next]); these ranks keep
      * duplicates, which select the same: introselect returns at once for a repeated kth. */
     const size_t ranks[4] = {0, (size_t)lower, (size_t)upper, n - 1};
@@ -273,16 +295,68 @@ double cn_numpy_percentile_f32(float *ordered, size_t n, double percentile, int 
     /* _quantile: the partition always includes kth -1, so any NaN sorts last;
      * then, on either lerp path, the result is arr[-1], that NaN as stored. */
     if (isnan(ordered[n - 1])) return ordered[n - 1];
-    float delta = ordered[upper] - ordered[lower];
-    if (weak) {
-        /* _lerp: a + d*t, or b - d*(1 - t) where t >= 0.5. The Python floats
-         * t and 1 - t round to float32 before each float32 product. */
-        if (fraction >= 0.5) return ordered[upper] - delta * (float)(1.0 - fraction);
-        return ordered[lower] + delta * (float)fraction;
+    return percentile_lerp(ordered[lower], ordered[upper], fraction, weak);
+}
+
+static uint32_t float_bits(float value)
+{
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+/* The percentile of data with no NaN, no negative zero and no denormal, by counting
+ * instead of partitioning: then the values at two ranks are the same bit patterns whatever
+ * the algorithm, so the result equals cn_numpy_percentile_f32's. With denormals treated as
+ * zero, the comparisons of the selection see a denormal equal to zero, which bit patterns
+ * do not. Returns 0 (nothing computed) when a NaN, a negative zero or a denormal is present. */
+static int percentile_by_counting(const float *v, size_t n, double percentile, int weak, double *result)
+{
+    if (n > UINT32_MAX) return 0;
+    index_type lower, upper;
+    double fraction = percentile_ranks(n, percentile, &lower, &upper);
+    uint32_t *top = calloc(65536, sizeof(uint32_t)), *bottom_lower = calloc(65536, sizeof(uint32_t));
+    uint32_t *bottom_upper = calloc(65536, sizeof(uint32_t));
+    int done = 0;
+    if (!top || !bottom_lower || !bottom_upper) goto cleanup;
+    /* An order-preserving key: negative floats flip all bits, others the sign bit. */
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t bits = float_bits(v[i]);
+        uint32_t magnitude = bits & 0x7fffffffu;
+        if (magnitude > 0x7f800000u || bits == 0x80000000u ||
+            (magnitude && magnitude < 0x00800000u)) goto cleanup;
+        uint32_t key = bits ^ ((uint32_t)((int32_t)bits >> 31) | 0x80000000u);
+        ++top[key >> 16];
     }
-    return fraction >= 0.5
-        ? (double)ordered[upper] - (double)delta * (1.0 - fraction)
-        : (double)ordered[lower] + (double)delta * fraction;
+    size_t rank[2] = {(size_t)lower, (size_t)upper}, before[2] = {0, 0};
+    uint32_t bin[2] = {0, 0};
+    for (int r = 0; r < 2; ++r) {
+        size_t cumulative = 0;
+        uint32_t b = 0;
+        while (cumulative + top[b] <= rank[r]) cumulative += top[b++];
+        bin[r] = b; before[r] = cumulative;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        uint32_t bits = float_bits(v[i]);
+        uint32_t key = bits ^ ((uint32_t)((int32_t)bits >> 31) | 0x80000000u);
+        if ((key >> 16) == bin[0]) ++bottom_lower[key & 0xffff];
+        if ((key >> 16) == bin[1] && bin[1] != bin[0]) ++bottom_upper[key & 0xffff];
+    }
+    float value[2];
+    for (int r = 0; r < 2; ++r) {
+        const uint32_t *counts = r == 1 && bin[1] != bin[0] ? bottom_upper : bottom_lower;
+        size_t cumulative = before[r];
+        uint32_t b = 0;
+        while (cumulative + counts[b] <= rank[r]) cumulative += counts[b++];
+        uint32_t key = (bin[r] << 16) | b;
+        uint32_t bits = key ^ (key >> 31 ? 0x80000000u : 0xffffffffu);
+        value[r] = cn_f32_from_bits(bits);
+    }
+    *result = percentile_lerp(value[0], value[1], fraction, weak);
+    done = 1;
+cleanup:
+    free(top); free(bottom_lower); free(bottom_upper);
+    return done;
 }
 
 /* lanes, block and period describe np.min/np.max/np.mean's reduction of the
@@ -304,13 +378,14 @@ CN_EXPORT cn_status cn_analysis_statistics(const float *src, const float *quanti
         return CN_SIZE_OVERFLOW;
     if ((a < out + 4 * sizeof(double) && out < a + bytes) ||
         (b < out + 4 * sizeof(double) && out < b + bytes)) return CN_INVALID_ARGUMENT;
-    float *ordered = malloc(bytes);
-    if (!ordered) return CN_ALLOCATION_FAILED;
-    memcpy(ordered, quantile_src, bytes);
     float minimum = cn_numpy_extreme_f32(src, n, lanes, 0, block, period);
     float maximum = cn_numpy_extreme_f32(src, n, lanes, 1, block, period);
     result[0] = minimum; result[1] = maximum;
     result[2] = numpy_mean_f32(cn_numpy_sum_f32(src, n, 1, block, period), n);
+    if (percentile_by_counting(quantile_src, n, percentile, weak, &result[3])) return CN_OK;
+    float *ordered = malloc(bytes);
+    if (!ordered) return CN_ALLOCATION_FAILED;
+    memcpy(ordered, quantile_src, bytes);
     result[3] = cn_numpy_percentile_f32(ordered, n, percentile, weak);
     free(ordered);
     return CN_OK;

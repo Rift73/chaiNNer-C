@@ -49,7 +49,7 @@ jet_index="https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple"
 # ROCm's meta package, bundled (see --rocm); the ROCm version its kernel wheels have.
 rocm_pin="rocm==10.0.0+chainner"
 rocm_version="10.0.0"
-spandrel_pin="spandrel @ https://github.com/Rift73/spandrel/releases/download/v0.4.2-c25/spandrel-0.4.2%2Bc25-py3-none-any.whl#sha256=27ea28912708b60e839f9d4a01baebe3517daf2620dda7bee44b3837a0c64d62"
+spandrel_pin="spandrel @ https://github.com/Rift73/spandrel/releases/download/v0.4.2-c26/spandrel-0.4.2%2Bc26-py3-none-any.whl#sha256=6eba5409e576823e073b01241abfbf072e0de082274ea855f4269216577c076e"
 
 die() {
     echo "error: $*" >&2

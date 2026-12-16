@@ -29,8 +29,8 @@ from sanic.log import logger
 from api import NodeId, Progress
 
 from ..gpu_setup import capture_lock, gpu_setup_lock
+from . import drft, flashrelay
 from .cache import SharedCache, engines
-from .drft import load_plugins
 from .model import TensorRTEngine
 from .tiling import ShapeBounds, one_tile, tile_input
 
@@ -95,8 +95,8 @@ def runner_plugin() -> Path | None:
 def load_tensorrt() -> None:
     """Loads TensorRT's DLLs (tensorrt_libs), which the runner's delay-loaded imports find
     (on Linux its shared libraries, which the runner's dependencies resolve to by name),
-    and registers TensorRT's plugins and the DRFT plugins (drft.load_plugins) for the
-    engines the runner loads."""
+    and registers TensorRT's plugins, the DRFT plugins (drft.load_plugins) and the
+    FlashRelay plugins (flashrelay.load_plugins) for the engines the runner loads."""
     import tensorrt
 
     from .trt_logger import TRT_LOGGER
@@ -104,7 +104,8 @@ def load_tensorrt() -> None:
     if not tensorrt.__version__.startswith("11."):
         raise RuntimeError("The TensorRT runner requires TensorRT 11.")
     tensorrt.init_libnvinfer_plugins(TRT_LOGGER, "")
-    load_plugins()
+    drft.load_plugins()
+    flashrelay.load_plugins()
 
 
 @lru_cache(maxsize=1)

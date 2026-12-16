@@ -565,6 +565,8 @@ class _Hooks:
         # compute_broadcast's kept broadcasts of the generators' partial outputs, by node
         # position, for the run (the engine's cell holds those outputs until it ends).
         self.kept_broadcasts: dict[int, KeptBroadcasts] = {}
+        # compute_broadcast's sent_frame_times.
+        self.sent_frame_times: set[tuple[NodeId | None, str]] = set()
         self.contexts = contexts
         self.queue = queue
         self.loop = loop
@@ -732,6 +734,7 @@ class _Hooks:
             partial if self.preview_session is None else (),
             node_id=node.id,
             preview_session=self.preview_session,
+            sent_frame_times=self.sent_frame_times,
         )
         data: dict[OutputId, BroadcastData | None] = {}
         types: dict[OutputId, navi.ExpressionJson | None] = {}

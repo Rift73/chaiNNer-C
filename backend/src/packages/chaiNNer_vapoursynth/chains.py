@@ -11,6 +11,7 @@ import time
 import uuid
 from collections import OrderedDict
 from dataclasses import replace
+from fractions import Fraction
 from pathlib import Path
 from threading import Lock
 from typing import Callable, Mapping, Sequence, cast
@@ -26,11 +27,16 @@ from nodes.impl.vapoursynth.catalog_types import Method
 from nodes.impl.vapoursynth.runner import VSScriptError, clip_props, save_frames
 from nodes.impl.vapoursynth.schema_gen import MAIN_ID
 from nodes.impl.vapoursynth.script import (
+    BRIDGE_IMPORT,
     ClipShown,
     VideoClip,
     VSFilter,
     compile_script,
     image_clip,
+)
+from nodes.impl.video import (
+    _pyav,
+    variable_frame_times,
 )
 from nodes.properties.inputs import TextInput, VideoClipInput
 from nodes.utils.utils import file_identity, get_h_w_c
@@ -108,11 +114,23 @@ def write_script(
 FIELD_ORDERS = {0: "Progressive", 1: "BFF", 2: "TFF"}
 
 
-# shown_clip's results of the last clips, by _shown_key, as video.py keeps its scans:
-# a clip whose statement and files are unchanged is not evaluated again.
-SHOWN: OrderedDict[tuple, ClipShown] = OrderedDict()
+# shown_clip's results (and the clips' frame counts) of the last clips, by _shown_key,
+# as video.py keeps its scans: a clip whose statement and files are unchanged is not
+# evaluated again.
+SHOWN: OrderedDict[tuple, tuple[ClipShown, int]] = OrderedDict()
 SHOWN_LOCK = Lock()
 SHOWN_KEPT = 64
+
+
+def _named_files(texts: Sequence[str]) -> list[Path]:
+    """The files the statements `texts` name, sorted."""
+    names = {
+        node.value
+        for text in texts
+        for node in ast.walk(ast.parse(text))
+        if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    }
+    return [Path(n) for n in sorted(names) if Path(n).is_file()]
 
 
 def _shown_key(clip: VideoClip) -> tuple:
@@ -124,14 +142,58 @@ def _shown_key(clip: VideoClip) -> tuple:
     for record in records:
         texts.append(record.stmt if isinstance(record, VideoClip) else record.expr)
         records.extend(record.deps)
-    names = {
-        node.value
-        for text in texts
-        for node in ast.walk(ast.parse(text))
-        if isinstance(node, ast.Constant) and isinstance(node.value, str)
-    }
-    files = tuple(file_identity(Path(n)) for n in sorted(names) if Path(n).is_file())
+    files = tuple(file_identity(path) for path in _named_files(texts))
     return (tuple(texts), clip.imports, files)
+
+
+def file_durations(path: Path) -> list[Fraction] | None:
+    """The durations in seconds of the stored frames of a video file whose frame rate
+    varies, by Load Video's test, from its frame times (video.variable_frame_times, kept
+    for the file's version): frame i until frame i + 1, the last one until the video's
+    end. None for a constant file (Load Video also reads a file whose packets cannot
+    number its frames at a constant rate), and for a file PyAV cannot open or that has
+    no video (a D2V project)."""
+    av = _pyav()
+    if av is None:
+        return None
+    try:
+        times = variable_frame_times(path)
+    except (av.FFmpegError, IndexError) as error:
+        logger.debug("Load Clip: %s is not a video PyAV reads: %s", path, error)
+        return None
+    if times is None or times.end is None:
+        return None
+    # Python's integers: a NumPy one times a Fraction would give a float.
+    starts = [int(start) for start in times.starts]
+    ends = [*starts[1:], times.end]
+    return [(end - start) * times.time_base for start, end in zip(starts, ends)]
+
+
+def _with_file_times(context: NodeContext, clip: VideoClip, frames: int) -> VideoClip:
+    """The clip of a node that opens a video file (Load Clip): marked as varying when
+    the file's frame rate varies, with each frame's duration from the file's index when
+    the clip has its stored frames (source filters such as lsmas give durations of a
+    constant rate); else as it is."""
+    for path in _named_files([clip.stmt]):
+        durations = file_durations(path)
+        if durations is None:
+            continue
+        prefix = f"{clip.var} = "
+        if len(durations) != frames or not clip.stmt.startswith(prefix):
+            # The source filter's own durations.
+            return replace(clip, varies=True)
+        table = chain_dir(context) / f"{clip.var}.durations"
+        table.write_text(
+            "".join(f"{d.numerator} {d.denominator}\n" for d in durations), "utf-8"
+        )
+        call = clip.stmt[len(prefix) :]
+        return replace(
+            clip,
+            stmt=f"{prefix}chainner_vs.set_durations({call}, {str(table)!r})",
+            imports=clip.imports | {BRIDGE_IMPORT},
+            varies=True,
+        )
+    return clip
 
 
 def shown_clip(context: NodeContext, clip: VideoClip) -> VideoClip:
@@ -143,7 +205,7 @@ def shown_clip(context: NodeContext, clip: VideoClip) -> VideoClip:
         kept = SHOWN.get(key)
         if kept is not None:
             SHOWN.move_to_end(key)
-            return replace(clip, shown=kept)
+            return _with_file_times(context, replace(clip, shown=kept[0]), kept[1])
     script = write_script(context, [(clip, "Clip")], chain_dir(context) / "shown.vpy")
     info, props, _ = clip_props(script, 0, context)
     shown = ClipShown(
@@ -153,10 +215,10 @@ def shown_clip(context: NodeContext, clip: VideoClip) -> VideoClip:
         field_order=FIELD_ORDERS.get(props.get("_FieldBased", -1), ""),
     )
     with SHOWN_LOCK:
-        SHOWN[key] = shown
+        SHOWN[key] = (shown, info.num_frames)
         while len(SHOWN) > SHOWN_KEPT:
             SHOWN.popitem(last=False)
-    return replace(clip, shown=shown)
+    return _with_file_times(context, replace(clip, shown=shown), info.num_frames)
 
 
 def render_images(

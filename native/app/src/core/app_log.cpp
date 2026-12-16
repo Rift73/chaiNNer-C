@@ -7,6 +7,7 @@
 #include <windows.h>
 
 #include "core/app_log.hpp"
+#include "core/app_version.hpp"
 
 #include <cstdio>
 #include <iterator>
@@ -126,6 +127,10 @@ void write_app_log(std::string_view message) {
     if (const DWORD err = append_line(g_log_path, line); err != ERROR_SUCCESS) {
         report_log_failure("write", err, line);
     }
+}
+
+void write_app_log_start(std::string_view build) {
+    write_app_log(std::string("chaiNNer-C v") + kAppVersion + " started, " + std::string(build));
 }
 
 } // namespace cn::app

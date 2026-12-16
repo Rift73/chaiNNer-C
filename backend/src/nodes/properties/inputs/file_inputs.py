@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import ctypes
 import re
+import sys
 from pathlib import Path
 from typing import Literal, Union
 
@@ -22,6 +24,28 @@ FileInputKind = Union[
     Literal["tensorrt"],
     Literal["video"],
 ]
+
+
+def _long_path(path: Path) -> Path:
+    """The path with its 8.3 short names (SOMETH~4.SAF) replaced by the real ones, which
+    an extension check needs. Links, junctions and substituted drives stay as they are."""
+    if sys.platform != "win32":
+        return path
+    if "~" not in str(path) or not path.exists():
+        return path
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetLongPathNameW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+    ]
+    kernel32.GetLongPathNameW.restype = ctypes.c_uint32
+    size = kernel32.GetLongPathNameW(str(path), None, 0)
+    buffer = ctypes.create_unicode_buffer(size)
+    if size == 0 or kernel32.GetLongPathNameW(str(path), buffer, size) == 0:
+        # Keep the path as given, so the node reports its own error as before.
+        return path
+    return Path(buffer.value)
 
 
 class FileInput(BaseInput):
@@ -68,6 +92,7 @@ class FileInput(BaseInput):
         assert isinstance(value, Path), (
             f"The input {self.label} takes a file, not a {type(value).__name__}."
         )
+        value = _long_path(value)
         assert value.exists(), f"File {value} does not exist"
         assert value.is_file(), f"The path {value} is not a file"
         return value

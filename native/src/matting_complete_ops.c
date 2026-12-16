@@ -17,7 +17,7 @@ typedef double (*matting_dot_fn)(int64_t, const double *, int64_t, const double 
 /* Existing exact ellipse span generation and finite morphology implementation. */
 cn_status cn_morphology_complete(const float *, float *, size_t, size_t, size_t,
     size_t, size_t, int, int, size_t);
-typedef struct { double *values; int64_t *rows; size_t *starts; size_t n, count, capacity; } sparse_matrix;
+typedef struct { double *values; int32_t *rows; size_t *starts; size_t n, count, capacity; } sparse_matrix;
 
 static void sparse_free(sparse_matrix *matrix) {
     free(matrix->values); free(matrix->rows); free(matrix->starts);
@@ -32,7 +32,7 @@ static cn_status reserve_sparse(sparse_matrix *matrix, size_t required, size_t m
     double *values = realloc(matrix->values, capacity * sizeof(double));
     if (!values) return CN_ALLOCATION_FAILED;
     matrix->values = values;
-    int64_t *rows = realloc(matrix->rows, capacity * sizeof(int64_t));
+    int32_t *rows = realloc(matrix->rows, capacity * sizeof(int32_t));
     if (!rows) return CN_ALLOCATION_FAILED;
     matrix->rows = rows; matrix->capacity = capacity;
     return CN_OK;
@@ -110,7 +110,7 @@ static cn_status build_system(const double *trimap, size_t height, size_t width,
     for (size_t y = 0; y < height; ++y) for (size_t x = 0; x < width; ++x) {
         size_t p = y * width + x;
         if (map[p] < 0) continue;
-        int64_t columns[25]; double values[25]; size_t count = 0;
+        int32_t columns[25]; double values[25]; size_t count = 0;
         double sum = 0;
         for (int dy = -2; dy <= 2; ++dy) for (int dx = -2; dx <= 2; ++dx) {
             int64_t yy = (int64_t)y + dy, xx = (int64_t)x + dx;
@@ -124,14 +124,14 @@ static cn_status build_system(const double *trimap, size_t height, size_t width,
                 if (at < count && columns[at] == map[j]) values[at] += value;
                 else {
                     for (size_t k = count; k > at; --k) { columns[k] = columns[k - 1]; values[k] = values[k - 1]; }
-                    columns[at] = map[j]; values[at] = value; ++count;
+                    columns[at] = (int32_t)map[j]; values[at] = value; ++count;
                 }
             } else sum += value * (trimap[j] >= 0.9 ? 1.0 : 0.0);
         }
         rhs[(size_t)map[p]] = -sum;
         cn_status status = reserve_sparse(matrix, matrix->count + count, SIZE_MAX / sizeof(double));
         if (status != CN_OK) return status;
-        memcpy(matrix->rows + matrix->count, columns, count * sizeof(int64_t));
+        memcpy(matrix->rows + matrix->count, columns, count * sizeof(int32_t));
         memcpy(matrix->values + matrix->count, values, count * sizeof(double));
         matrix->count += count;
         matrix->starts[(size_t)map[p] + 1] = matrix->count;
@@ -139,15 +139,52 @@ static cn_status build_system(const double *trimap, size_t height, size_t width,
     return CN_OK;
 }
 
-static int compare_i64(const void *a, const void *b) {
-    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
-    return (x > y) - (x < y);
+/* Sorts distinct int32 values ascending; the values are unique, so the result equals qsort's. */
+static void sort_i32(int32_t *v, size_t n) {
+    while (n > 24) {
+        int32_t a = v[0], b = v[n / 2], c = v[n - 1];
+        int32_t pivot = a < b ? (b < c ? b : (a < c ? c : a)) : (a < c ? a : (b < c ? c : b));
+        size_t i = 0, j = n - 1;
+        for (;;) {
+            while (v[i] < pivot) ++i;
+            while (v[j] > pivot) --j;
+            if (i >= j) break;
+            int32_t tmp = v[i]; v[i] = v[j]; v[j] = tmp; ++i; --j;
+        }
+        size_t left = j + 1;
+        if (left < n - left) { sort_i32(v, left); v += left; n -= left; }
+        else { sort_i32(v + left, n - left); n = left; }
+    }
+    for (size_t i = 1; i < n; ++i) {
+        int32_t x = v[i]; size_t k = i;
+        while (k > 0 && v[k - 1] > x) { v[k] = v[k - 1]; --k; }
+        v[k] = x;
+    }
+}
+
+/* Orders the distinct indices in v ascending. When they are dense in their range, read them back
+ * from the marker bytes instead of sorting. */
+static void sort_columns(int32_t *v, size_t n, const unsigned char *marked) {
+    if (n <= 24) { sort_i32(v, n); return; }
+    int32_t low = v[0], high = v[0];
+    for (size_t i = 1; i < n; ++i) { if (v[i] < low) low = v[i]; if (v[i] > high) high = v[i]; }
+    size_t range = (size_t)(high - low) + 1;
+    if (range > n * 16) { sort_i32(v, n); return; }
+    size_t out = 0, at = (size_t)low;
+    const size_t last = (size_t)high;
+    for (; at + 8 <= last + 1; at += 8) {
+        uint64_t word;
+        memcpy(&word, marked + at, 8);
+        if (!word) continue;
+        for (size_t k = 0; k < 8; ++k) if (marked[at + k]) v[out++] = (int32_t)(at + k);
+    }
+    for (; at <= last; ++at) if (marked[at]) v[out++] = (int32_t)at;
 }
 
 static cn_status ichol(const sparse_matrix *a_matrix, sparse_matrix *factor, double shift, int *failed) {
     size_t n = a_matrix->n;
     size_t *s = calloc(n ? n : 1, sizeof(size_t)), *t = calloc(n ? n : 1, sizeof(size_t));
-    int64_t *links = malloc((n ? n : 1) * sizeof(int64_t)), *columns = malloc((n ? n : 1) * sizeof(int64_t));
+    int64_t *links = malloc((n ? n : 1) * sizeof(int64_t)); int32_t *columns = malloc((n ? n : 1) * sizeof(int32_t));
     double *a = calloc(n ? n : 1, sizeof(double)), *r = calloc(n ? n : 1, sizeof(double)), *diagonal = malloc((n ? n : 1) * sizeof(double));
     unsigned char *marked = calloc(n ? n : 1, 1);
     cn_status status = CN_OK;
@@ -167,7 +204,7 @@ static cn_status ichol(const sparse_matrix *a_matrix, sparse_matrix *factor, dou
             size_t i = (size_t)a_matrix->rows[index]; double value = a_matrix->values[index];
             if (value != 0 && i > j) {
                 a[i] += value;
-                if (!marked[i]) { marked[i] = 1; columns[count++] = (int64_t)i; }
+                if (!marked[i]) { marked[i] = 1; columns[count++] = (int32_t)i; }
             }
         }
         int64_t k = links[j];
@@ -179,7 +216,7 @@ static cn_status ichol(const sparse_matrix *a_matrix, sparse_matrix *factor, dou
                 links[(size_t)k] = links[i]; links[i] = k;
                 for (size_t index = start; index < end; ++index) {
                     i = (size_t)factor->rows[index]; a[i] -= factor->values[index] * ljk;
-                    if (!marked[i]) { marked[i] = 1; columns[count++] = (int64_t)i; }
+                    if (!marked[i]) { marked[i] = 1; columns[count++] = (int32_t)i; }
                 }
             }
             k = next;
@@ -188,15 +225,15 @@ static cn_status ichol(const sparse_matrix *a_matrix, sparse_matrix *factor, dou
         status = reserve_sparse(factor, factor->count + 1 + count, 250000000);
         if (status != CN_OK) goto cleanup;
         diagonal[j] = sqrt(diagonal[j]);
-        factor->values[factor->count] = diagonal[j]; factor->rows[factor->count++] = (int64_t)j;
+        factor->values[factor->count] = diagonal[j]; factor->rows[factor->count++] = (int32_t)j;
         s[j] = factor->count;
-        qsort(columns, count, sizeof(int64_t), compare_i64);
+        sort_columns(columns, count, marked);
         for (size_t index = 0; index < count; ++index) {
             size_t i = (size_t)columns[index]; double value = a[i] / diagonal[j];
             diagonal[i] -= value * value;
             double relative = 0.0 * r[j];
             if (fabs(value) > 1e-4 && fabs(a[i]) > relative) {
-                factor->values[factor->count] = value; factor->rows[factor->count++] = (int64_t)i;
+                factor->values[factor->count] = value; factor->rows[factor->count++] = (int32_t)i;
             }
             a[i] = 0; marked[i] = 0;
         }
@@ -293,6 +330,8 @@ CN_EXPORT cn_status cn_matting_cf_alpha(const double *image, const double *trima
     if (!values || !map) { status = CN_ALLOCATION_FAILED; goto cleanup; }
     status = laplacian(image, trimap, height, width, values, map, &unknown, error);
     if (status != CN_OK || *error) goto cleanup;
+    /* The sparse rows hold the unknowns' indices as int32_t. */
+    if (unknown > INT32_MAX) { status = CN_SIZE_OVERFLOW; goto cleanup; }
     a.n = factor.n = unknown;
     rhs = malloc((unknown ? unknown : 1) * sizeof(double));
     solution = malloc((unknown ? unknown : 1) * sizeof(double));

@@ -28,6 +28,7 @@ from nodes.impl.native_graph import graph
 from nodes.impl.video import (
     PastTheEnd,
     ReadSettings,
+    VariableRate,
     VideoMetadata,
     preview_frame,
 )
@@ -161,6 +162,11 @@ def load_preview(node_id: str, loader: VideoLoader, n: int) -> np.ndarray:
 
 
 RGB_MODES = "VideoMode::Rgb | VideoMode::Both"
+FPS_DOCS = (
+    "The frames per second. For a video with a variable frame rate kept as stored, the"
+    " average (frames / duration), which also carries when each frame is shown: connect"
+    " it to Save Video's FPS to keep those times."
+)
 PLANE_MODES = "VideoMode::Planes | VideoMode::Both"
 
 
@@ -174,8 +180,8 @@ def plane_output(label: str, output_id: int) -> ImageOutput:
 
 
 def read_inputs() -> list[Any]:
-    """How Load Video and Load Videos read a video: Mode, RGB Precision and the colour
-    values."""
+    """How Load Video and Load Videos read a video: Mode, RGB Precision, the colour
+    values and a variable frame rate."""
     return [
         EnumInput(
             VideoMode,
@@ -211,6 +217,34 @@ def read_inputs() -> list[Any]:
             ),
         ),
         *colour_override_inputs(5),
+        EnumInput(
+            VariableRate,
+            "Variable Frame Rate",
+            default=VariableRate.KEEP,
+            option_labels={
+                VariableRate.KEEP: "Keep",
+                VariableRate.CONSTANT: "Make constant",
+            },
+        )
+        .with_id(20)
+        .with_docs(
+            "For a video whose frames are not evenly spaced (a phone or screen"
+            " recording). Keep reads each stored frame once, and FPS carries when each is"
+            " shown, so Save Video writes them at their own times. Make constant repeats"
+            " or drops frames to a constant rate. A constant-rate video is read as"
+            " stored either way.",
+            hint=True,
+        ),
+        if_enum_group(20, VariableRate.CONSTANT)(
+            NumberInput("Constant FPS", default=0, min=0, max=1000, step=1, precision=4)
+            .with_id(21)
+            .with_docs(
+                "The constant rate. 0 takes the rate FFmpeg guesses for the video. A"
+                " frame stays until the next one's time, and of the frames within one"
+                " frame of the rate, the last is kept.",
+                hint=True,
+            ),
+        ),
     ]
 
 
@@ -234,9 +268,9 @@ def later_outputs(preview_docs: str) -> list[BaseOutput]:
         NumberOutput("Frame Count", output_type="uint")
         .with_id(12)
         .with_docs(
-            "The number of frames in the video. For a video with a variable frame rate,"
-            " which is read at a constant one, it is the probe's estimate; for a video"
-            " whose frames lack timestamps, an estimate by its video packets."
+            "The number of frames in the video: its stored frames, or with Make constant"
+            " the frames at the constant rate. For a video whose frames lack timestamps,"
+            " an estimate by its video packets."
         ),
     ]
 
@@ -314,7 +348,7 @@ def later_outputs(preview_docs: str) -> list[BaseOutput]:
         .with_never_reason("Start is after End."),
         DirectoryOutput("Video Directory", of_input=0),
         FileNameOutput("Name", of_input=0),
-        NumberOutput("FPS", output_type="0.."),
+        NumberOutput("FPS", output_type="0..").with_docs(FPS_DOCS),
         AudioStreamOutput().suggest(),
         *later_outputs("The seek bar's frame in RGB, whatever the Mode."),
     ],
@@ -345,6 +379,8 @@ def load_video_node(
     primaries: Primaries,
     range_: Range,
     chroma_location: ChromaLocation,
+    variable: VariableRate = VariableRate.KEEP,
+    constant_fps: float = 0,
 ) -> tuple[
     Generator[tuple[Any, ...]],
     Path,
@@ -360,6 +396,8 @@ def load_video_node(
         mode,
         precision is RgbPrecision.FLOAT,
         (matrix, transfer, primaries, range_, chroma_location),
+        variable,
+        constant_fps,
     )
     generator, directory, name, fps, audio, preview, count = graph().video_load(
         globals(),

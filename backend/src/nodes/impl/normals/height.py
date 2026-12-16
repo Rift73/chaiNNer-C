@@ -74,8 +74,9 @@ def integrate_slopes(
     fft = cast("Any", scipy_fft)
 
     h, w = slope_x.shape
-    p = slope_x - float(np.mean(slope_x, dtype=np.float64))
-    q = slope_y - float(np.mean(slope_y, dtype=np.float64))
+    # The slopes are consumed: the means come off in place.
+    p = np.subtract(slope_x, float(np.mean(slope_x, dtype=np.float64)), out=slope_x)
+    q = np.subtract(slope_y, float(np.mean(slope_y, dtype=np.float64)), out=slope_y)
 
     if tileable:
         u = 2 * np.pi * fft.rfftfreq(w).astype(np.float32)
@@ -92,13 +93,34 @@ def integrate_slopes(
 
     # Mirrored edges make the height field a cosine series, and its slopes along an axis a
     # sine series whose coefficient i belongs to the height's frequency i + 1.
-    b = fft.dct(fft.dst(p, type=2, axis=1, norm="ortho"), type=2, axis=0, norm="ortho")
-    c = fft.dst(fft.dct(q, type=2, axis=1, norm="ortho"), type=2, axis=0, norm="ortho")
+    b = fft.dct(
+        fft.dst(p, type=2, axis=1, norm="ortho", overwrite_x=True),
+        type=2,
+        axis=0,
+        norm="ortho",
+        overwrite_x=True,
+    )
+    c = fft.dst(
+        fft.dct(q, type=2, axis=1, norm="ortho", overwrite_x=True),
+        type=2,
+        axis=0,
+        norm="ortho",
+        overwrite_x=True,
+    )
     u = np.pi * np.arange(w, dtype=np.float32) / w
     v = np.pi * np.arange(h, dtype=np.float32) / h
     numerator = np.zeros((h, w), dtype=np.float32)
-    numerator[:, 1:] += u[1:] * b[:, :-1]
-    numerator[1:] += v[1:, None] * c[:-1]
+    if b.dtype == c.dtype == u.dtype == v.dtype == np.float32:
+        product = np.empty((h, w), dtype=np.float32)
+        np.multiply(u[1:], b[:, :-1], out=product[:, : w - 1])
+        numerator[:, 1:] += product[:, : w - 1]
+        np.multiply(v[1:, None], c[:-1], out=product[: h - 1])
+        numerator[1:] += product[: h - 1]
+    else:
+        numerator[:, 1:] += u[1:] * b[:, :-1]
+        numerator[1:] += v[1:, None] * c[:-1]
     denominator = u * u + (v * v)[:, None]
     denominator[0, 0] = 1
-    return fft.idctn(-numerator / denominator, type=2, norm="ortho")
+    np.negative(numerator, out=numerator)
+    np.divide(numerator, denominator, out=numerator)
+    return fft.idctn(numerator, type=2, norm="ortho", overwrite_x=True)

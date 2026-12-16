@@ -419,8 +419,8 @@ std::optional<Element> Win32App::describe_graph_accessibility(
                     : target->frame;
                 item.number = static_cast<double>(frame);
                 item.large_step = static_cast<double>(modal
-                    ? int64_t{10} : std::max(int64_t{1}, round_seek_frame(target->video->fps)));
-                item.status = accessible_text(format_seek_timecode(frame, target->video->fps));
+                    ? int64_t{10} : seek_second_step(*target->video, frame, true) - frame);
+                item.status = accessible_text(format_seek_timecode(frame, *target->video));
             }
             item.enabled = can_seek && (control == FrameSeekControl::Number || item.maximum > 0.0);
             if (can_seek && control == FrameSeekControl::Number) item.patterns |= accessibility::Invoke;

@@ -106,6 +106,7 @@ __pycache__/
 
 # C extensions
 *.so
+!backend/src/vendor/flashrelay_tensorrt/flashrelay_convert/plugins/bin/libflashrelay_trt_plugins.so
 backend/src/nodes/impl/chainner_native.dll
 backend/src/nodes/impl/pytorch/vosr2_qkv.dll
 backend/src/nodes/impl/tensorrt/chainner_trt_vs.dll
