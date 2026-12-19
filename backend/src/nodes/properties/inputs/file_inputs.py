@@ -154,7 +154,10 @@ class DirectoryInput(BaseInput[Path]):
         has_handle: bool = True,
         must_exist: bool = True,
         label_style: LabelStyle = "default",
+        full_path: bool = False,
     ):
+        """full_path: a folder the node writes into. A partial path ("out", ".") is refused: it would be taken from
+        the backend worker's current folder, the program's own runtime folder."""
         super().__init__("Directory", label, kind="directory", has_handle=has_handle)
 
         self.input_adapt = """
@@ -165,6 +168,7 @@ class DirectoryInput(BaseInput[Path]):
         """
 
         self.must_exist: bool = must_exist
+        self.full_path: bool = full_path
         self.label_style: LabelStyle = label_style
 
         self.associated_type = Path
@@ -176,11 +180,18 @@ class DirectoryInput(BaseInput[Path]):
         }
 
     def enforce(self, value: object) -> Path:
+        typed = value
         if isinstance(value, str):
             value = Path(value)
         assert isinstance(value, Path), (
             f"The input {self.label} takes a folder, not a {type(value).__name__}."
         )
+
+        # Path.is_absolute: on Windows a drive and a root ("\out" and "C:out" are partial in every Python version).
+        if self.full_path and not value.is_absolute():
+            raise ValueError(
+                f'The folder "{typed}" of the input {self.label} is not a full path.'
+            )
 
         if self.must_exist:
             assert value.exists(), f"Directory {value} does not exist"

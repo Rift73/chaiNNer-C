@@ -50,7 +50,7 @@ class TextureKind(Enum):
     icon="MdSave",
     inputs=[
         ImageInput("Image Sequence"),
-        DirectoryInput(must_exist=False),
+        DirectoryInput(must_exist=False, full_path=True),
         RelativePathInput("Subdirectory Path").make_optional(),
         RelativePathInput("Texture Name").with_docs(
             "The name of the file **without** the extension. An existing file is"

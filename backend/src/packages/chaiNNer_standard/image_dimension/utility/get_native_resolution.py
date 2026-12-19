@@ -245,7 +245,7 @@ def _watch(context: NodeContext, session: Session, done: threading.Event) -> Non
             "0 carries the automatic choice. N carries the Nth ranked candidate of the"
             " selected frame instead (recorded as a manual override)."
         ),
-        DirectoryInput("Export Folder", must_exist=True)
+        DirectoryInput("Export Folder", must_exist=True, full_path=True)
         .make_optional()
         .with_id(22)
         .with_docs(

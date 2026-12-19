@@ -1222,7 +1222,7 @@ def frame_collector(
         if_enum_group(19, VideoInputMode.RGB)(
             required()(ImageInput("Image Sequence", channels=3).make_optional())
         ),
-        DirectoryInput(must_exist=False),
+        DirectoryInput(must_exist=False, full_path=True),
         RelativePathInput("Video Name"),
         EnumInput(
             VideoInputMode,

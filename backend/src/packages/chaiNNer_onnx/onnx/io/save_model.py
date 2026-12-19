@@ -33,7 +33,7 @@ from .. import io_group
     icon="MdSave",
     inputs=[
         OnnxModelInput(),
-        DirectoryInput(must_exist=False),
+        DirectoryInput(must_exist=False, full_path=True),
         RelativePathInput("Model Name"),
         BoolInput("Compress", default=True).with_docs(
             'Compresses the model and adds "_compressed" to its name. Upscaling models'

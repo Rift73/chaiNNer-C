@@ -389,7 +389,7 @@ def dds_inputs() -> list[BaseInput | NestedGroup]:
     icon="MdSave",
     inputs=[
         ImageInput().make_lazy(),
-        DirectoryInput(must_exist=False),
+        DirectoryInput(must_exist=False, full_path=True),
         RelativePathInput("Subdirectory Path")
         .make_optional()
         .with_docs(

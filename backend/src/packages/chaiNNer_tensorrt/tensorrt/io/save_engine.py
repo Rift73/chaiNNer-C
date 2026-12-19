@@ -36,7 +36,7 @@ if io_group is not None:
         icon="MdSave",
         inputs=[
             TensorRTEngineInput(),
-            DirectoryInput(must_exist=False),
+            DirectoryInput(must_exist=False, full_path=True),
             RelativePathInput("Engine Name"),
             BoolInput("Compress", default=True).with_docs(
                 "Compresses the engine, about 4x smaller for a DUAL engine, and adds"

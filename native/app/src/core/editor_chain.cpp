@@ -291,8 +291,10 @@ void normalize_editor_node(
 
     if (!is_breakpoint_node(node)) {
         node.node_type = schema.kind;
+        // A node made in the editor has no stored JSON and Save writes its fields; a lone "type" would replace them.
+        const bool has_raw = node.raw_json.is_object() && !node.raw_json.as_object().empty();
         const JsonValue* raw_type = node.raw_json.find("type");
-        if (!raw_type || !raw_type->is_string() || raw_type->as_string() != node.node_type) {
+        if (has_raw && (!raw_type || !raw_type->is_string() || raw_type->as_string() != node.node_type)) {
             node.raw_json.set("type", node.node_type);
         }
     }

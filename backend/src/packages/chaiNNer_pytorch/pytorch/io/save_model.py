@@ -35,7 +35,7 @@ class WeightFormat(Enum):
     icon="MdSave",
     inputs=[
         ModelInput(),
-        DirectoryInput(must_exist=False),
+        DirectoryInput(must_exist=False, full_path=True),
         RelativePathInput("Model Name"),
         EnumInput(
             WeightFormat,

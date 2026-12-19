@@ -1333,6 +1333,13 @@ def check_loop_outputs(
     """Refuses a Load Images loop, before its first item, two of whose items would give a writer one path
     (_colliding_files): the later would replace the earlier's output, or a source not read yet. Only constants and the
     items' own values are compared, as both run engines know them then."""
+    # A collector of the loop (Save Video, Save DDS Texture) writes once, after the loop: its items' paths are no
+    # collision. A collector inside a Load Videos folder's run writes once per video: folder_videos compares those.
+    once_per_item = {
+        node_id
+        for node_id in per_item
+        if not isinstance(chain.nodes[node_id], CollectorNode)
+    }
     loops: list[_LoopItems] = []
     for node, output in generators:
         paths = output.generator.source_paths
@@ -1358,7 +1365,7 @@ def check_loop_outputs(
                 module.INDEX: base + position,
             }
 
-        loops.append(_LoopItems(node, per_item, paths, named))
+        loops.append(_LoopItems(node, once_per_item, paths, named))
     collision = _colliding_files(chain, loops, {}) if loops else None
     if collision is not None:
         # Named after the writer, whichever node the run engine was at (on_failing_node).

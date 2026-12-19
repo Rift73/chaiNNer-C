@@ -28,7 +28,7 @@ from . import clips_group
     ],
     icon="MdSave",
     inputs=[
-        DirectoryInput(must_exist=False).with_docs(
+        DirectoryInput(must_exist=False, full_path=True).with_docs(
             "The folder of the script; it is made when it does not exist.", hint=True
         ),
         RelativePathInput("Script Name").with_docs(

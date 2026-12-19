@@ -17,7 +17,7 @@ from .. import io_group
     icon="MdSave",
     inputs=[
         NcnnModelInput(),
-        DirectoryInput(must_exist=False),
+        DirectoryInput(must_exist=False, full_path=True),
         RelativePathInput("Param/Bin Name"),
     ],
     outputs=[],
